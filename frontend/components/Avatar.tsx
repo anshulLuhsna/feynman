@@ -5,63 +5,98 @@ const LABEL: Record<AvatarState, string> = {
   listening: "Listening",
   thinking: "Thinking",
   skeptical: "Not buying it",
-  probing: "Your turn to be precise",
+  probing: "Be precise",
   impressed: "That landed",
   mastered: "You own this",
 };
 
-export function Avatar({ state }: { state: AvatarState }) {
+export function Avatar({
+  state,
+  speaking = false,
+  level = 0,
+}: {
+  state: AvatarState;
+  speaking?: boolean;
+  level?: number;
+}) {
   const skeptical = state === "skeptical";
   const thinking = state === "thinking";
   const listening = state === "listening";
-  const warm = state === "impressed" || state === "mastered";
+  const approving = state === "impressed" || state === "mastered";
   const probing = state === "probing";
+  const orbClass = speaking
+    ? "orb-speak"
+    : listening
+      ? "orb-listen"
+      : thinking
+        ? "orb-think"
+        : "orb-breathe";
+  const tilt = skeptical ? -7 : listening ? 4 : thinking ? -3 : approving ? 2 : 0;
+  const mouth = speaking
+    ? "M96 156c8 10 28 10 36 0"
+    : approving
+      ? "M94 154c10 12 30 12 40 0"
+      : skeptical
+        ? "M96 158c12-7 24-7 36 0"
+        : probing
+          ? "M100 156h28"
+          : "M98 155c9 6 23 6 32 0";
 
   return (
-    <div className="flex flex-col items-center gap-3">
-      <svg viewBox="0 0 220 240" className="h-56 w-52" aria-label={`Feynman is ${LABEL[state]}`}>
-        <ellipse cx="110" cy="214" rx="62" ry="10" fill="rgba(0,0,0,0.28)" />
-        <g transform={skeptical ? "rotate(-6 110 120)" : listening ? "rotate(3 110 120)" : undefined}>
-          <path d="M58 168c8-38 28-58 52-58s44 20 52 58" fill="#2a241c" />
-          <circle cx="110" cy="108" r="62" fill="#e7c9a4" />
-          <path d="M52 96c8-40 34-62 58-62 28 0 52 20 60 58-18-10-36-14-60-14s-42 6-58 18z" fill="#3b2a1d" />
-          <path d="M70 78c18-8 62-10 82 4" stroke="#2a1d14" strokeWidth="6" fill="none" />
-          <ellipse cx="86" cy="112" rx={listening ? 8 : 7} ry={thinking ? 5 : 8} fill="#1a140f" />
-          <ellipse cx="134" cy="112" rx={listening ? 8 : 7} ry={thinking ? 5 : 8} fill="#1a140f" />
-          {thinking && <circle cx="148" cy="92" r="3" fill="#1a140f" />}
-          <path
-            d={skeptical ? "M74 96c10-8 20-8 28-2" : "M76 98c8-4 18-4 26 0"}
-            stroke="#3b2a1d"
-            strokeWidth="4"
-            fill="none"
-            strokeLinecap="round"
-          />
-          <path
-            d={skeptical ? "M120 94c10-8 22-6 30 2" : "M118 98c8-4 18-4 26 0"}
-            stroke="#3b2a1d"
-            strokeWidth="4"
-            fill="none"
-            strokeLinecap="round"
-          />
-          <path d="M110 118c-2 10-2 16 2 20" stroke="#c4926a" strokeWidth="3" fill="none" />
-          <path
-            d={
-              warm
-                ? "M88 150c10 12 34 12 44 0"
+    <div className="flex flex-col items-center gap-4">
+      <div className="relative grid h-56 w-56 place-items-center">
+        <div
+          className={`absolute h-44 w-44 rounded-full bg-[#f0d2c4] ${orbClass}`}
+          style={{ transform: `scale(${1 + Math.min(level, 1) * 0.08})` }}
+        />
+        <div className="absolute h-36 w-36 rounded-full bg-[#f7e7de]" />
+        <svg viewBox="0 0 220 240" className="relative h-52 w-48" aria-label={`Feynman is ${LABEL[state]}`}>
+          <g transform={`rotate(${tilt} 110 124)`}>
+            <path d="M62 176c10-34 26-50 48-50s38 16 48 50" fill="#2c2926" />
+            <circle cx="110" cy="112" r="58" fill="#f0d2bf" />
+            <path
+              d="M56 102c8-38 32-58 54-58 26 0 48 18 56 54-16-10-34-14-56-14s-38 6-54 18z"
+              fill="#3a332e"
+            />
+            <path d="M74 84c16-8 56-10 74 2" stroke="#2c2926" strokeWidth="5" fill="none" />
+            <ellipse cx="88" cy="116" rx={listening ? 7.5 : 6.5} ry={thinking ? 4.5 : 7.5} fill="#1f1e1d" />
+            <ellipse cx="132" cy="116" rx={listening ? 7.5 : 6.5} ry={thinking ? 4.5 : 7.5} fill="#1f1e1d" />
+            {thinking && <circle cx="148" cy="96" r="2.6" fill="#1f1e1d" />}
+            <path
+              d={skeptical ? "M76 100c10-8 20-8 28-1" : "M78 102c8-4 18-4 26 0"}
+              stroke="#3a332e"
+              strokeWidth="3.5"
+              fill="none"
+              strokeLinecap="round"
+            />
+            <path
+              d={skeptical ? "M118 99c10-8 22-6 30 2" : "M116 102c8-4 18-4 26 0"}
+              stroke="#3a332e"
+              strokeWidth="3.5"
+              fill="none"
+              strokeLinecap="round"
+            />
+            <path d="M110 122c-2 9-2 14 2 18" stroke="#d7a48d" strokeWidth="2.5" fill="none" />
+            <path d={mouth} stroke="#c4654a" strokeWidth="3.5" fill="none" strokeLinecap="round" />
+          </g>
+        </svg>
+      </div>
+      <div className="text-center">
+        <p className="font-display text-xl text-ink">{speaking ? "Speaking" : LABEL[state]}</p>
+        <p className="mt-1 text-sm text-mute">
+          {speaking
+            ? "Tap to interrupt if you want the floor."
+            : listening
+              ? "Take your time. Plain words are enough."
+              : thinking
+                ? "A short pause while the idea settles."
                 : skeptical
-                  ? "M90 154c12-6 28-6 40 0"
-                  : probing
-                    ? "M94 152h32"
-                    : "M92 152c10 6 26 6 36 0"
-            }
-            stroke="#7a3d2a"
-            strokeWidth="4"
-            fill="none"
-            strokeLinecap="round"
-          />
-        </g>
-      </svg>
-      <p className="font-display text-lg text-amber">{LABEL[state]}</p>
+                  ? "That phrase needs unpacking."
+                  : approving
+                    ? "The explanation held together."
+                    : "Ready when you are."}
+        </p>
+      </div>
     </div>
   );
 }

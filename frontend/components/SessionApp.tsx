@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/Avatar";
 import { GraphView } from "@/components/GraphView";
 import { Markdown } from "@/components/Markdown";
-import { createSession, fileSession, getGraph, getNote, getSession, hideBrief, skipGap } from "@/lib/api";
+import { apiBase, createSession, fileSession, getGraph, getNote, getSession, hideBrief, skipGap } from "@/lib/api";
 import type { AvatarState, Gap, GraphPayload, Note, Phase, Result, Session, Stage } from "@/lib/contract";
-import { SessionSocket } from "@/lib/sessionSocket";
+import { MicError, VoiceClient, type ServerEvent, type StartPhase } from "@/lib/voice";
 
 type Line = { role: "learner" | "feynman"; text: string };
 
@@ -20,6 +20,8 @@ const STAGE_LABEL: Record<Stage, string> = {
   repair: "Repair",
   filed: "Filed",
 };
+
+const VOICE_STAGES: Stage[] = ["pretest", "grill", "repair"];
 
 export function SessionApp() {
   const [topic, setTopic] = useState("How HTTPS keeps a login safe");
@@ -39,19 +41,30 @@ export function SessionApp() {
   const [countdown, setCountdown] = useState(10);
   const [note, setNote] = useState<Note | null>(null);
   const [graph, setGraph] = useState<GraphPayload | null>(null);
-  const socketRef = useRef<SessionSocket | null>(null);
-  const started = useRef<string>("");
+  const [speaking, setSpeaking] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const voiceRef = useRef<VoiceClient | null>(null);
+  const sessionIdRef = useRef("");
+  const started = useRef("");
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("session");
     if (!id) return;
-    getSession(id).then(setSession).catch((err: Error) => setError(err.message));
+    getSession(id)
+      .then((next) => {
+        sessionIdRef.current = next.id;
+        setSession(next);
+      })
+      .catch((err: Error) => setError(err.message));
   }, []);
 
   const stage = session?.stage;
 
   useEffect(() => {
     if (!session) return;
+    sessionIdRef.current = session.id;
     const timer = setInterval(() => {
       getSession(session.id).then(setSession).catch((err: Error) => setError(err.message));
     }, 1000);
@@ -59,47 +72,15 @@ export function SessionApp() {
   }, [session?.id]);
 
   useEffect(() => {
-    if (!session || !stage) return;
-    if (!["pretest", "grill", "repair"].includes(stage)) return;
-    if (!socketRef.current) {
-      const socket = new SessionSocket(session.id, {
-        onReady: (_readyStage, readyPhase) => {
-          setPhase(readyPhase);
-          if (readyPhase) socket.start(readyPhase);
-        },
-        onStage: (nextStage) => {
-          if (!["pretest", "grill", "repair"].includes(nextStage)) setPhase(null);
-          getSession(session.id).then(setSession).catch(() => undefined);
-        },
-        onAvatar: setAvatar,
-        onTranscript: (text, final) => {
-          setLive(text);
-          if (final) {
-            setLines((prev) => [...prev, { role: "learner", text }]);
-            setLive("");
-          }
-        },
-        onSpeech: (_turn, text) => setLines((prev) => [...prev, { role: "feynman", text }]),
-        onJargon: setJargon,
-        onGap: setGap,
-        onResult: setResult,
-        onError: (message, canRetry) => {
-          setError(message);
-          setRetryable(canRetry);
-        },
-      });
-      socket.connect();
-      socketRef.current = socket;
-    }
+    if (!session || !stage || !voiceOpen) return;
+    if (!VOICE_STAGES.includes(stage)) return;
     const key = `${session.id}:${stage}`;
-    if (started.current !== key && stage !== "pretest") {
-      const nextPhase: Phase = stage === "repair" ? "repair" : "recall";
-      socketRef.current.start(nextPhase);
-      started.current = key;
-      setPhase(nextPhase);
-    }
-    if (stage === "pretest") started.current = key;
-  }, [session, stage]);
+    if (started.current === key) return;
+    const nextPhase: StartPhase = stage === "repair" ? "repair" : stage === "grill" ? "recall" : "pretest";
+    voiceRef.current?.start(nextPhase);
+    started.current = key;
+    setPhase(nextPhase);
+  }, [session, stage, voiceOpen]);
 
   useEffect(() => {
     if (stage !== "gap") return;
@@ -125,29 +106,118 @@ export function SessionApp() {
     });
   }, [session?.note_slug, stage]);
 
-  useEffect(() => () => socketRef.current?.close(), []);
+  useEffect(() => () => voiceRef.current?.close(), []);
 
   const briefReady = Boolean(session?.brief?.markdown);
   const sources = session?.brief?.sources || [];
+  const voiceLive = Boolean(stage && VOICE_STAGES.includes(stage));
+
+  function onVoiceEvent(event: ServerEvent) {
+    switch (event.type) {
+      case "ready":
+        setPhase(event.phase);
+        break;
+      case "avatar":
+        setAvatar(event.state);
+        if (event.state !== "listening") setMicLevel(0);
+        break;
+      case "transcript":
+        setLive(event.text);
+        if (event.final) {
+          setLines((prev) => [...prev, { role: "learner", text: event.text }]);
+          setLive("");
+        }
+        break;
+      case "speech.text":
+        setLines((prev) => [...prev, { role: "feynman", text: event.text }]);
+        break;
+      case "jargon":
+        setJargon(event.phrase);
+        break;
+      case "gap":
+        setGap(event.gap);
+        break;
+      case "stage":
+        if (!VOICE_STAGES.includes(event.stage)) setPhase(null);
+        if (event.stage !== "grill") setJargon(null);
+        if (event.stage !== "repair") setGap(null);
+        setMicLevel(0);
+        if (sessionIdRef.current) {
+          getSession(sessionIdRef.current).then(setSession).catch(() => undefined);
+        }
+        break;
+      case "result":
+        setResult(event.result as Result);
+        break;
+      case "error":
+        setError(event.message);
+        setRetryable(event.retryable);
+        break;
+    }
+  }
+
+  async function attachVoice(sessionId: string) {
+    voiceRef.current?.close();
+    const voice = new VoiceClient({
+      sessionId,
+      baseUrl: apiBase() || undefined,
+      onEvent: onVoiceEvent,
+      onSpeaking: setSpeaking,
+      onLevel: (level) => setMicLevel(level),
+      onStatus: (status) => {
+        if (status === "closed") setVoiceOpen(false);
+      },
+    });
+    voiceRef.current = voice;
+    await voice.open();
+    setVoiceOpen(true);
+  }
+
+  function resetVoice() {
+    voiceRef.current?.close();
+    voiceRef.current = null;
+    started.current = "";
+    setVoiceOpen(false);
+    setSpeaking(false);
+    setMicLevel(0);
+  }
 
   async function begin() {
     setError(null);
+    setRetryable(false);
     setLines([]);
     setResult(null);
     setNote(null);
     setJargon(null);
     setGap(null);
     setPhase(null);
-    started.current = "";
-    socketRef.current?.close();
-    socketRef.current = null;
-    const created = await createSession({
-      topic,
-      goal,
-      ...(byom && sourceText.trim() ? { source_text: sourceText.trim() } : {}),
-    });
-    setSession(created);
-    setAvatar("idle");
+    setBusy(true);
+    resetVoice();
+    try {
+      const created = await createSession({
+        topic,
+        goal,
+        ...(byom && sourceText.trim() ? { source_text: sourceText.trim() } : {}),
+      });
+      sessionIdRef.current = created.id;
+      setSession(created);
+      setAvatar("idle");
+      await attachVoice(created.id);
+    } catch (err) {
+      setError(err instanceof MicError || err instanceof Error ? err.message : "The session could not start.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function connectVoice() {
+    if (!session) return;
+    setError(null);
+    try {
+      await attachVoice(session.id);
+    } catch (err) {
+      setError(err instanceof MicError || err instanceof Error ? err.message : "The microphone could not start.");
+    }
   }
 
   async function openNote(slug: string) {
@@ -155,126 +225,159 @@ export function SessionApp() {
   }
 
   async function reinterview(slug: string) {
-    const created = await createSession({ note_slug: slug });
-    setSession(created);
-    setLines([]);
-    setResult(null);
-    setNote(null);
-    setJargon(null);
-    setGap(null);
-    setPhase(null);
-    setAvatar("idle");
-    started.current = "";
-    socketRef.current?.close();
-    socketRef.current = null;
+    setBusy(true);
+    setError(null);
+    resetVoice();
+    try {
+      const created = await createSession({ note_slug: slug });
+      sessionIdRef.current = created.id;
+      setSession(created);
+      setLines([]);
+      setResult(null);
+      setNote(null);
+      setJargon(null);
+      setGap(null);
+      setPhase(null);
+      setAvatar("idle");
+      await attachVoice(created.id);
+    } catch (err) {
+      setError(err instanceof MicError || err instanceof Error ? err.message : "The re-interview could not start.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const voiceLive = stage === "pretest" || stage === "grill" || stage === "repair";
-
   return (
-    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-8 px-5 py-8">
-      <header className="flex items-end justify-between gap-4">
+    <main className="mx-auto flex min-h-screen max-w-6xl flex-col gap-10 px-5 py-10 sm:px-8">
+      <header className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <p className="text-xs uppercase tracking-[0.28em] text-amber">Sarvam Year-End Hackathon</p>
-          <h1 className="font-display text-5xl text-chalk">Feynman</h1>
-          <p className="mt-2 max-w-xl text-dust">If you cannot say it plainly, you do not own it yet.</p>
+          <p className="text-xs font-medium uppercase tracking-[0.22em] text-mute">Sarvam Year-End Hackathon</p>
+          <h1 className="mt-2 font-display text-5xl font-medium tracking-tight text-ink">Feynman</h1>
+          <p className="mt-3 max-w-xl text-lg leading-relaxed text-mute">
+            If you cannot say it plainly, you do not own it yet.
+          </p>
         </div>
-        <Link href="/vault/" className="rounded-full border border-amber/40 px-4 py-2 text-sm text-amber">
+        <Link href="/vault/" className="btn-ghost w-fit whitespace-nowrap text-sm">
           Knowledge vault
         </Link>
       </header>
 
       {!session && (
-        <section className="chalk-panel rounded-[28px] p-8">
-          <h2 className="font-display text-3xl">Name the thing. Then defend it.</h2>
-          <div className="mt-6 grid gap-4">
-            <label className="grid gap-2 text-sm text-dust">
+        <section className="paper-panel rounded-[28px] p-7 sm:p-10">
+          <h2 className="font-display text-3xl font-medium tracking-tight">Name the thing. Then defend it.</h2>
+          <p className="mt-3 max-w-measure text-mute">
+            Paste a topic and a goal. Feynman will research it, hide the notes, and ask you to explain it out loud.
+          </p>
+          <div className="mt-8 grid gap-5">
+            <label className="grid gap-2 text-sm font-medium text-mute">
               Topic
-              <input
-                value={topic}
-                onChange={(event) => setTopic(event.target.value)}
-                className="rounded-2xl border border-white/10 bg-ink px-4 py-3 text-chalk outline-none"
-              />
+              <input value={topic} onChange={(event) => setTopic(event.target.value)} className="field text-base text-ink" />
             </label>
-            <label className="grid gap-2 text-sm text-dust">
+            <label className="grid gap-2 text-sm font-medium text-mute">
               Goal
               <textarea
                 value={goal}
                 onChange={(event) => setGoal(event.target.value)}
                 rows={2}
-                className="rounded-2xl border border-white/10 bg-ink px-4 py-3 text-chalk outline-none"
+                className="field resize-none text-base text-ink"
               />
             </label>
-            <label className="flex items-center gap-3 text-sm text-chalk">
-              <input type="checkbox" checked={byom} onChange={(event) => setByom(event.target.checked)} />
-              Bring Your Own Material
-            </label>
+            <div className="flex items-center justify-between gap-4 rounded-2xl border border-line bg-stone px-4 py-3">
+              <div>
+                <p className="font-medium text-ink">Bring Your Own Material</p>
+                <p className="text-sm text-mute">Skip the lesson and grill yourself on notes you already have.</p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={byom}
+                aria-label="Bring Your Own Material"
+                className="toggle"
+                onClick={() => setByom((value) => !value)}
+              >
+                <span className="toggle-knob" />
+              </button>
+            </div>
             {byom && (
               <textarea
                 value={sourceText}
                 onChange={(event) => setSourceText(event.target.value)}
                 placeholder="Paste your notes or an agent's output. Feynman will skip the lesson and grill you on this."
-                className="min-h-40 rounded-2xl border border-white/10 bg-ink px-4 py-3 text-chalk outline-none"
+                className="field min-h-40 resize-y text-base text-ink"
               />
             )}
-            <button onClick={() => void begin()} className="w-fit rounded-full bg-amber px-6 py-3 font-semibold text-ink">
-              Start the interview
+            <button onClick={() => void begin()} disabled={busy} className="btn-primary w-fit disabled:opacity-60">
+              {busy ? "Starting…" : "Start the interview"}
             </button>
           </div>
         </section>
       )}
 
       {session && (
-        <section className="grid gap-6 lg:grid-cols-[280px_1fr]">
-          <aside className="chalk-panel rounded-[28px] p-6">
-            <Avatar state={avatar} />
-            <p className="mt-4 text-center text-xs uppercase tracking-[0.2em] text-dust">
+        <section className="grid gap-6 lg:grid-cols-[300px_1fr]">
+          <aside className="paper-panel rounded-[28px] p-6">
+            <Avatar state={avatar} speaking={speaking} level={micLevel} />
+            <div className="mt-5 h-1.5 overflow-hidden rounded-full bg-stone">
+              <div
+                className="h-full rounded-full bg-clay transition-[width] duration-100"
+                style={{
+                  width: `${voiceLive && avatar === "listening" ? Math.round(Math.min(micLevel, 1) * 100) : 0}%`,
+                }}
+              />
+            </div>
+            <p className="mt-4 text-center text-xs font-medium uppercase tracking-[0.18em] text-mute">
               {STAGE_LABEL[session.stage]}
-              {phase && phase !== session.stage && ["pretest", "grill", "repair"].includes(session.stage)
-                ? ` · ${phase}`
-                : ""}
+              {phase && phase !== session.stage && VOICE_STAGES.includes(session.stage) ? ` · ${phase}` : ""}
             </p>
-            {jargon && voiceLive && <p className="mt-3 text-center text-sm text-clay">Called out: {jargon}</p>}
+            {jargon && session.stage === "grill" && (
+              <p className="mt-3 text-center text-sm text-clay-deep">Called out: {jargon}</p>
+            )}
           </aside>
 
-          <div className="chalk-panel chalk-rule rounded-[28px] p-8">
-            <p className="text-sm text-dust">{session.topic}</p>
-            <h2 className="font-display text-3xl text-chalk">{session.goal}</h2>
+          <div className="paper-panel rounded-[28px] p-7 sm:p-9">
+            <p className="text-sm text-mute">{session.topic}</p>
+            <h2 className="mt-1 font-display text-3xl font-medium tracking-tight text-ink">{session.goal}</h2>
 
-            {session.stage === "pretest" && (
-              <p className="mt-6 text-lg text-dust">
+            {voiceLive && !voiceOpen && (
+              <div className="mt-6 rounded-2xl border border-line bg-stone px-4 py-4">
+                <p className="text-mute">The microphone needs a tap before Feynman can listen.</p>
+                <button onClick={() => void connectVoice()} className="btn-primary mt-3">
+                  Start listening
+                </button>
+              </div>
+            )}
+
+            {session.stage === "pretest" && !lines.length && (
+              <p className="mt-6 max-w-measure text-lg leading-relaxed text-ink">
                 {session.pretest.question || "Feynman is writing the first question."}
               </p>
             )}
 
             {session.stage === "research" && (
-              <div className="mt-6 space-y-3">
-                <p className="text-dust">Research is running. Sources land first.</p>
+              <div className="mt-6 space-y-4">
+                <p className="text-mute">Research is running. Sources land first.</p>
                 <SourceList sources={sources} />
               </div>
             )}
 
             {session.stage === "brief" && (
-              <div className="mt-6 space-y-5">
+              <div className="mt-6 space-y-6">
                 <SourceList sources={sources} />
-                {briefReady ? <Markdown text={session.brief?.markdown || ""} /> : <p>The brief is still landing.</p>}
-                <button
-                  onClick={() => session && hideBrief(session.id).then(setSession)}
-                  className="rounded-full bg-amber px-5 py-2 font-semibold text-ink"
-                >
+                {briefReady ? <Markdown text={session.brief?.markdown || ""} /> : <p className="text-mute">The brief is still landing.</p>}
+                <button onClick={() => session && hideBrief(session.id).then(setSession)} className="btn-primary">
                   Hide and think
                 </button>
               </div>
             )}
 
             {session.stage === "gap" && (
-              <div className="mt-10 text-center">
-                <p className="text-sm uppercase tracking-[0.3em] text-amber">Gap Effect</p>
-                <p className="font-display text-7xl text-chalk">{countdown}</p>
-                <p className="mt-3 text-dust">Hide and think. The mic stays closed.</p>
+              <div className="mt-12 text-center">
+                <p className="text-xs font-medium uppercase tracking-[0.24em] text-clay-deep">Gap Effect</p>
+                <p className="mt-3 font-display text-7xl font-medium text-ink">{countdown}</p>
+                <p className="mt-4 text-mute">Hide and think. The mic stays closed.</p>
                 <button
                   onClick={() => session && skipGap(session.id).then(setSession)}
-                  className="mt-6 rounded-full border border-amber/40 px-5 py-2 text-amber"
+                  className="btn-ghost mt-7"
                 >
                   Skip
                 </button>
@@ -282,69 +385,111 @@ export function SessionApp() {
             )}
 
             {voiceLive && (
-              <div className="mt-6 space-y-4">
-                <div className="min-h-48 space-y-3">
+              <div className="mt-6 space-y-5">
+                <div className="min-h-48 space-y-4">
                   {lines.map((line, index) => (
-                    <p key={`${line.role}-${index}`} className={line.role === "feynman" ? "text-amber" : "text-chalk"}>
-                      <span className="mr-2 text-xs uppercase tracking-widest text-dust">{line.role}</span>
-                      {line.text}
-                    </p>
+                    <div key={`${line.role}-${index}`} className="max-w-measure">
+                      <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-mute">{line.role}</p>
+                      <p
+                        className={
+                          line.role === "feynman"
+                            ? "mt-1 font-display text-xl leading-relaxed text-ink"
+                            : "mt-1 text-[1.05rem] leading-relaxed text-ink"
+                        }
+                      >
+                        {line.text}
+                      </p>
+                    </div>
                   ))}
-                  {live && <p className="text-dust">{live}</p>}
+                  {live && <p className="max-w-measure text-mute">{live}</p>}
                 </div>
-                {gap && session.stage === "repair" && <p className="text-clay">Repair this: {gap.prompt}</p>}
+                {gap && session.stage === "repair" && (
+                  <div className="rounded-2xl border border-line bg-stone px-4 py-4">
+                    <p className="text-xs font-medium uppercase tracking-[0.16em] text-clay-deep">Repair this</p>
+                    <p className="mt-2 font-display text-xl leading-relaxed text-ink">{gap.prompt}</p>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
-                  <VoiceButton label="I'm done" onClick={() => socketRef.current?.done()} />
-                  <VoiceButton label="Tap to interrupt" onClick={() => socketRef.current?.interrupt()} />
-                  <VoiceButton label="Skip" onClick={() => socketRef.current?.skip()} />
-                  <VoiceButton label="Retry" onClick={() => socketRef.current?.retry()} />
-                  <VoiceButton label="End session" onClick={() => socketRef.current?.end()} />
+                  <button onClick={() => voiceRef.current?.done()} className="btn-primary text-sm">
+                    I&apos;m done
+                  </button>
+                  {speaking && (
+                    <button onClick={() => voiceRef.current?.interrupt()} className="btn-ghost text-sm">
+                      Tap to interrupt
+                    </button>
+                  )}
+                  <button onClick={() => voiceRef.current?.skip()} className="btn-ghost text-sm">
+                    Skip
+                  </button>
+                  {retryable && (
+                    <button onClick={() => voiceRef.current?.retry()} className="btn-ghost text-sm">
+                      Retry
+                    </button>
+                  )}
+                  <button onClick={() => voiceRef.current?.end()} className="btn-quiet text-sm">
+                    End session
+                  </button>
                 </div>
               </div>
             )}
 
             {session.stage === "filed" && (
-              <div className="mt-6 space-y-6">
-                <p className="text-moss">Filed as {session.note_slug}. Mastery: {result?.mastery || session.result?.mastery}.</p>
-                {note && <Markdown text={note.markdown} onWikiLink={(slug) => void openNote(slug)} />}
+              <div className="mt-6 space-y-7">
+                <p className="text-sage">
+                  Filed as {session.note_slug}. Mastery: {result?.mastery || session.result?.mastery}.
+                </p>
+                {note && (
+                  <article className="rounded-[22px] border border-line bg-stone/60 p-6">
+                    <p className="text-xs font-medium uppercase tracking-[0.16em] text-mute">
+                      {String(note.frontmatter.cluster || "Note")}
+                    </p>
+                    <h3 className="mt-2 font-display text-3xl font-medium">
+                      {String(note.frontmatter.title || note.slug)}
+                    </h3>
+                    <div className="mt-5">
+                      <Markdown text={note.markdown} onWikiLink={(slug) => void openNote(slug)} />
+                    </div>
+                  </article>
+                )}
                 {note && note.slug !== session.note_slug && (
-                  <button
-                    onClick={() => void reinterview(note.slug)}
-                    className="rounded-full border border-amber/40 px-5 py-2 text-amber"
-                  >
+                  <button onClick={() => void reinterview(note.slug)} className="btn-ghost">
                     Re-interview this note
                   </button>
                 )}
-                {graph && <GraphView nodes={graph.nodes} links={graph.links} onSelect={(slug) => void openNote(slug)} />}
-                {session.note_slug && (
-                  <button
-                    onClick={() => void reinterview(session.note_slug || "")}
-                    className="rounded-full border border-amber/40 px-5 py-2 text-amber"
-                  >
-                    Re-interview
-                  </button>
+                {graph && (
+                  <div className="-mx-4 sm:mx-0">
+                    <GraphView nodes={graph.nodes} links={graph.links} onSelect={(slug) => void openNote(slug)} />
+                  </div>
                 )}
-                <button
-                  onClick={() => {
-                    socketRef.current?.close();
-                    socketRef.current = null;
-                    setSession(null);
-                    setJargon(null);
-                    setPhase(null);
-                    setAvatar("idle");
-                  }}
-                  className="rounded-full bg-amber px-5 py-2 font-semibold text-ink"
-                >
-                  New topic
-                </button>
+                <div className="flex flex-wrap gap-3">
+                  {session.note_slug && (
+                    <button onClick={() => void reinterview(session.note_slug || "")} className="btn-ghost">
+                      Re-interview
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      resetVoice();
+                      setSession(null);
+                      setJargon(null);
+                      setPhase(null);
+                      setAvatar("idle");
+                      setNote(null);
+                      setGraph(null);
+                    }}
+                    className="btn-primary"
+                  >
+                    New topic
+                  </button>
+                </div>
               </div>
             )}
 
             {error && (
-              <p className="mt-4 text-rust">
+              <p className="mt-5 text-clay-deep">
                 {error}{" "}
                 {retryable && (
-                  <button className="underline" onClick={() => socketRef.current?.retry()}>
+                  <button className="underline underline-offset-4" onClick={() => voiceRef.current?.retry()}>
                     Retry
                   </button>
                 )}
@@ -360,22 +505,19 @@ export function SessionApp() {
 function SourceList({ sources }: { sources: { title: string; url: string }[] }) {
   if (!sources.length) return null;
   return (
-    <ul className="space-y-1 text-sm text-dust">
+    <ul className="space-y-2 text-sm">
       {sources.map((source) => (
         <li key={source.url}>
-          <a href={source.url} className="text-amber underline" target="_blank" rel="noreferrer">
+          <a
+            href={source.url}
+            className="text-clay-deep underline decoration-clay/40 underline-offset-4"
+            target="_blank"
+            rel="noreferrer"
+          >
             {source.title}
           </a>
         </li>
       ))}
     </ul>
-  );
-}
-
-function VoiceButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className="rounded-full border border-white/15 px-4 py-2 text-sm text-chalk hover:border-amber">
-      {label}
-    </button>
   );
 }
