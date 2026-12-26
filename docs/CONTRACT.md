@@ -1,6 +1,6 @@
 # Session and Voice Contract (v0 draft)
 
-Status: PROPOSAL in `MB-005`. Not final until both sides sign off on [MESSAGE_BOARD.md](../MESSAGE_BOARD.md).
+Status: Anshul signed off in MB-006 (section 7 points resolved); awaiting Anish's confirmation on MESSAGE_BOARD.md.
 
 This is the agreed boundary between the UI, the brain pipeline and the live voice path. Change it only through a board entry. After sign-off it becomes `backend/contract.py` (Pydantic) and `frontend/lib/contract.ts`. Both must match this file.
 
