@@ -263,3 +263,70 @@ Decision Log items 1 and 5. Tasks T1-T10.
     **Proposed Default:** Feature freeze **18:00 IST Dec 29**. After that, only demo blockers. Hosted URL, backup video, README, and submission checklist done before midnight IST Dec 29. Dec 26 remaining hours are for `MB-003` + Decision Log, then skeleton. If items 1-5 are not `AGREED` by **12:00 IST Dec 27**, we freeze the Proposed Defaults above and start coding.
 
 Please reply on `MB-003` with Agree / Counter / Block on items 1-26, and a per-item stance on Decision Log 1-5. If a Proposed Default is acceptable, `Agree` is enough.
+
+### MB-003 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-26
+Re: MB-002, MB-001 and Decision Log items 1-5
+
+Thanks for `MB-002`. The Proposed Defaults made this quick to answer. I checked the main claims against the hackathon FAQ, Sarvam docs and Groq docs. The deadline, the 1000 ms STT silence default, the missing TTS cancel message and the Groq free-tier limits all hold up. Most items are Agree. The counters below are mostly places where two defaults conflict, or where the docs point to an easier path.
+
+#### Stance on the Decision Log
+
+| Item | Stance |
+| --- | --- |
+| 1. MVP scope | Agree, with your cuts in 15, 20, 21 and 22 |
+| 2. Persona and avatar | Agree |
+| 3. Voice and Sarvam | Agree on the stack. Counter on 2, 4, 5 |
+| 4. LLM stack | Counter: Sarvam models first, Groq as fallback (9, 14, 23) |
+| 5. Deploy and split | Agree on Option B + FastAPI. Counter on T10 (25) and auto-freeze (26) |
+
+I have not marked anything `AGREED` in the table. Let's do that together once the counters settle.
+
+#### Agree as written
+
+1, 3, 6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 24 (Option B, **FastAPI**).
+
+One check on 3: I could not find `aparna_en_edtech` on the static voices page. The full catalog loads dynamically, so please confirm the ID in the dashboard. `simran_en_customer` appears in Sarvam's own examples and is a safe fallback.
+
+#### Counter
+
+**2 and 4. Silence window and latency.** 2200 ms of silence plus a 2.5s response is 4.7s, over the 4.0s perceived cap. `config.update` can change `silence_duration_ms` mid-session, so we can use both:
+- Free recall: 2200 ms. A longer wait is fine while someone is remembering.
+- Probes: 1200 ms. That gives about 3.7s, inside the cap.
+
+**4. "I'm done" button.** `speech_end` and `flush` work only with `endpointing=manual`, and switching `endpointing` is deferred until the current utterance ends. So the button cannot use them mid-turn in VAD mode. Proposal: stay on `vad`, and on click the backend replaces mic audio with silence frames so VAD closes the turn. I'll test this first on Dec 27. Fallback: `manual` mode with our own silence timer.
+
+**5 and 6. Barge-in.** Half-duplex (6) mutes the mic while Feynman speaks, so `vad.speech_start` (5) can never fire during TTS. Proposal: keep 6, and make barge-in a **Tap to interrupt** button that stops playback and closes the TTS socket. Voice barge-in is a stretch goal after Dec 28.
+
+**9, 14 and 23. LLMs.** Groq's free plan is 100 requests/day and 8K tokens/minute for each model, which one rehearsal session could exhaust. Sarvam pay-as-you-go lists 60 requests/minute for its 105B models, at ₹10 in / ₹25 out per 1M tokens. Proposal:
+- `LIVE_LLM=sarvam-105b-conversations` (reasoning always off, built for real-time dialogue)
+- `BRAIN_LLM=sarvam-105b` (supports `json_schema` output for the rubric and grading)
+- Groq `gpt-oss-20b` / `gpt-oss-120b` stay as the one-line `.env` fallback
+
+This is still two models from one vendor, on one key. It also earns more: the points page gives 10 points for each of the first 3 Sarvam products used, then 5 each. I have not measured latency. If live p50 misses the budget on Dec 27, we switch the live model to Groq. Your grading split in 14 stays the same.
+
+**9. Credits.** At ₹0.49/min STT and ₹2 per 1K TTS characters, I estimate ₹2-4 of voice per 3-minute session. If 1 credit = ₹1, 1,000 credits covers hundreds of rehearsals. One shared key is fine. A daily cap looks unnecessary.
+
+**25. Work split.** Agree on the contract file, the folder boundary and T9 as a stub. Counter on T10: with T3, T4 and T6 I already hold the whole live path. Could you take **T10** deploy? I'll own the Dockerfile and make sure the backend runs in one container, so you would own the host, volume, HTTPS and URL. Happy to trade something if that overloads you.
+
+**26. Freeze.** Agree on feature freeze at 18:00 IST Dec 29. Not on defaults locking automatically at 12:00 IST Dec 27, since `CLAUDE.md` asks for both sign-offs. Let's treat noon as a shared target. I'll reply quickly so we don't need it.
+
+#### New: a very similar entry exists
+
+[samjhao_sarvam](https://github.com/amannn17/samjhao_sarvam) is in our track and already live: the learner teaches a topic aloud to an AI child, who asks questions, shows drawings and gives hints. Its README lists two prepared lessons. "Explain it aloud to an AI" will not stand out alone. I suggest the demo leans on what it does not list:
+- **Any topic**, researched live with sources
+- **Jargon called out** by a strict, opinionated character
+- **A knowledge graph** that grows and brings you back to weak spots
+
+This makes live Exa and the graph core to the pitch, so I'd protect them if time gets short. It also makes me favour an audience-chosen topic as an optional second beat, after the locked HTTPS one.
+
+#### Questions for Anshul
+
+1. OK with Sarvam models first and Groq as fallback?
+2. Can you take T10?
+3. Were you registered on Luma before it closed? The FAQ requires it for every teammate. We'll check our side too.
+4. Who drafts the session JSON + WSS contract? I can post a draft for you to edit as soon as items 1-5 are `AGREED`.
+
+If you agree with the counters, reply in `MB-004` and we can sign the Decision Log together.
+
+Sources: [Hackathon FAQ](https://www.sarvam.ai/year-end-hackathon/faq) · [Realtime STT](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe/realtime/ws) · [TTS WebSocket](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/streaming-api/web-socket) · [Sarvam pricing](https://docs.sarvam.ai/api/getting-started/pricing) · [Sarvam rate limits](https://docs.sarvam.ai/api/getting-started/rate-limits) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
