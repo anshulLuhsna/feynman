@@ -135,6 +135,9 @@ export function SessionApp() {
     setLines([]);
     setResult(null);
     setNote(null);
+    setJargon(null);
+    setGap(null);
+    setPhase(null);
     started.current = "";
     socketRef.current?.close();
     socketRef.current = null;
@@ -147,11 +150,20 @@ export function SessionApp() {
     setAvatar("idle");
   }
 
+  async function openNote(slug: string) {
+    setNote(await getNote(slug));
+  }
+
   async function reinterview(slug: string) {
     const created = await createSession({ note_slug: slug });
     setSession(created);
     setLines([]);
     setResult(null);
+    setNote(null);
+    setJargon(null);
+    setGap(null);
+    setPhase(null);
+    setAvatar("idle");
     started.current = "";
     socketRef.current?.close();
     socketRef.current = null;
@@ -186,9 +198,10 @@ export function SessionApp() {
             </label>
             <label className="grid gap-2 text-sm text-dust">
               Goal
-              <input
+              <textarea
                 value={goal}
                 onChange={(event) => setGoal(event.target.value)}
+                rows={2}
                 className="rounded-2xl border border-white/10 bg-ink px-4 py-3 text-chalk outline-none"
               />
             </label>
@@ -217,9 +230,11 @@ export function SessionApp() {
             <Avatar state={avatar} />
             <p className="mt-4 text-center text-xs uppercase tracking-[0.2em] text-dust">
               {STAGE_LABEL[session.stage]}
-              {phase && ["pretest", "grill", "repair"].includes(session.stage) ? ` · ${phase}` : ""}
+              {phase && phase !== session.stage && ["pretest", "grill", "repair"].includes(session.stage)
+                ? ` · ${phase}`
+                : ""}
             </p>
-            {jargon && <p className="mt-3 text-center text-sm text-clay">Called out: {jargon}</p>}
+            {jargon && voiceLive && <p className="mt-3 text-center text-sm text-clay">Called out: {jargon}</p>}
           </aside>
 
           <div className="chalk-panel chalk-rule rounded-[28px] p-8">
@@ -291,13 +306,32 @@ export function SessionApp() {
             {session.stage === "filed" && (
               <div className="mt-6 space-y-6">
                 <p className="text-moss">Filed as {session.note_slug}. Mastery: {result?.mastery || session.result?.mastery}.</p>
-                {note && <Markdown text={note.markdown} />}
-                {graph && <GraphView nodes={graph.nodes} links={graph.links} onSelect={(slug) => void reinterview(slug)} />}
+                {note && <Markdown text={note.markdown} onWikiLink={(slug) => void openNote(slug)} />}
+                {note && note.slug !== session.note_slug && (
+                  <button
+                    onClick={() => void reinterview(note.slug)}
+                    className="rounded-full border border-amber/40 px-5 py-2 text-amber"
+                  >
+                    Re-interview this note
+                  </button>
+                )}
+                {graph && <GraphView nodes={graph.nodes} links={graph.links} onSelect={(slug) => void openNote(slug)} />}
+                {session.note_slug && (
+                  <button
+                    onClick={() => void reinterview(session.note_slug || "")}
+                    className="rounded-full border border-amber/40 px-5 py-2 text-amber"
+                  >
+                    Re-interview
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     socketRef.current?.close();
                     socketRef.current = null;
                     setSession(null);
+                    setJargon(null);
+                    setPhase(null);
+                    setAvatar("idle");
                   }}
                   className="rounded-full bg-amber px-5 py-2 font-semibold text-ink"
                 >

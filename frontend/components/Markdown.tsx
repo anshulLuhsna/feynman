@@ -1,4 +1,10 @@
-export function Markdown({ text }: { text: string }) {
+export function Markdown({
+  text,
+  onWikiLink,
+}: {
+  text: string;
+  onWikiLink?: (slug: string) => void;
+}) {
   const blocks = text.trim().split(/\n{2,}/);
   return (
     <div className="space-y-4 text-[1.05rem] leading-7 text-chalk">
@@ -22,14 +28,14 @@ export function Markdown({ text }: { text: string }) {
           return (
             <ul key={index} className="list-disc space-y-2 pl-5 text-dust">
               {items.map((item) => (
-                <li key={item}>{renderInline(item.replace(/^(\d+\.|-)\s/, ""))}</li>
+                <li key={item}>{renderInline(item.replace(/^(\d+\.|-)\s/, ""), onWikiLink)}</li>
               ))}
             </ul>
           );
         }
         return (
           <p key={index} className="text-dust">
-            {renderInline(block)}
+            {renderInline(block, onWikiLink)}
           </p>
         );
       })}
@@ -37,13 +43,21 @@ export function Markdown({ text }: { text: string }) {
   );
 }
 
-function renderInline(text: string) {
+function renderInline(text: string, onWikiLink?: (slug: string) => void) {
   const parts = text.split(/(\[\[[^\]]+\]\]|https?:\/\/\S+)/g);
   return parts.map((part, index) => {
     if (part.startsWith("[[") && part.endsWith("]]")) {
+      const slug = part.slice(2, -2);
+      if (onWikiLink) {
+        return (
+          <button key={index} type="button" className="text-amber underline" onClick={() => onWikiLink(slug)}>
+            {slug}
+          </button>
+        );
+      }
       return (
         <span key={index} className="text-amber">
-          {part.slice(2, -2)}
+          {slug}
         </span>
       );
     }

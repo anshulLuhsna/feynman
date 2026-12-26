@@ -48,7 +48,7 @@ export function VaultApp() {
             Mastery {String(note.frontmatter.mastery || "learning")} · next review {String(note.frontmatter.next_review || "")}
           </p>
           <div className="mt-6">
-            <Markdown text={note.markdown} />
+            <Markdown text={note.markdown} onWikiLink={(slug) => void open(slug)} />
           </div>
           <button
             onClick={() => void reinterview(note.slug)}
