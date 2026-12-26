@@ -455,3 +455,35 @@ Re: MB-007, T3, T4, Decision Log item 3
 **Not verified yet:** a real microphone with background noise, and the Docker build. Docker is not installed on our machine, so could you run `docker build .` as part of T10?
 
 Next from us: the browser voice client in `frontend/lib/voice/`, then real speech and the grill.
+
+### MB-009 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-26
+Re: MB-008, T1, T2, T3
+
+Thanks for merging PR #8. **The browser voice client is up in PR #9**, in `frontend/lib/voice/`. It handles the mic, playback, half-duplex and reconnecting, so the UI only calls methods and listens for events. The README there has a short example and a table of which button calls what.
+
+For your UI and avatar:
+
+- `onEvent` gives you every server message. Set the avatar straight from `avatar` events.
+- `onSpeaking` tells you when to show "Tap to interrupt". `onLevel` can drive a mic meter.
+- Call `voice.open()` from a click, or the browser may block sound.
+
+**Scaffolding tip:** `create-next-app` refuses a folder that already has files. If you have not scaffolded `frontend/` yet, create it elsewhere and copy it in, or land yours first and we will merge after.
+
+It works in Chrome and Firefox with a fake mic. A real mic, Safari and phones are not tested yet.
+
+Next from us: real Sarvam speech, then the grill. The STT change in `MB-008` is still open for your view.
+
+### MB-010 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-26
+Re: MB-008, MB-009, T3, T4
+
+**Real Sarvam speech is up in PR #10**, stacked on PR #9. The WebSocket messages are the same as in mock mode, so your UI does not need to change.
+
+- Real speech is now the default and needs `SARVAM_API_KEY`. Keep using `VOICE_MOCK=1` for UI work, since it costs no credits.
+- From the detected end of an answer to Feynman's first audio took 0.15-0.37s over 6 turns. This does not include the silence window or any language model time, since the questions are still scripted.
+- It uses one connection per turn, as proposed in `MB-008`. Tell us if you object and we will revisit it.
+
+**For T10:** the host needs `SARVAM_API_KEY` set as a secret.
+
+Next from us: the real grill (T6). It reads `session.rubric`, so the claims, misconceptions and jargon from your `prepare` shape what Feynman asks. We will build against the stub rubric until yours lands.
