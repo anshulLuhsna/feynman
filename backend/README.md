@@ -10,7 +10,7 @@ uv run pytest && node --test tests/
 - `contract.py`: shared types and session store. Matches [docs/CONTRACT.md](../docs/CONTRACT.md).
 - `main.py`: REST, the voice WebSocket and the built UI from `frontend/out`.
 - `voice/engine.py`: runs a session over the WebSocket. `voice/sarvam.py` is real speech and `voice/mock.py` is scripted speech.
-- `grill/`: what Feynman asks next, and grading. Scripted for now.
+- `grill/`: what Feynman asks next, gap repair, grading and the mastery gate. `real.py` uses the models and `script.py` is for mock mode.
 - `stub_brain.py`: canned research, notes and graph.
 
 **Adding the brain:** create `backend/brain/__init__.py` with the four functions in `stub_brain.py`: `prepare`, `file_note`, `read_note` and `graph`. It is picked up automatically when `VOICE_MOCK` is off. In `prepare`, fill the pretest question first, because the learner is waiting for it.

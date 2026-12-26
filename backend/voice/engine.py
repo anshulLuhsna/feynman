@@ -15,7 +15,6 @@ from contextlib import aclosing
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.websockets import WebSocketState
 
-from backend import grill
 from backend.contract import Gap, Line, Session, Turn, on_stage, save, set_stage, wait_for
 
 log = logging.getLogger(__name__)
@@ -35,8 +34,8 @@ class Ended(Exception):
 
 
 class Engine:
-    def __init__(self, ws: WebSocket, session: Session, speech) -> None:
-        self.ws, self.session, self.speech = ws, session, speech
+    def __init__(self, ws: WebSocket, session: Session, speech, grill) -> None:
+        self.ws, self.session, self.speech, self.grill = ws, session, speech, grill
         self.turn = 0
         self.listening = False
         self.audio: asyncio.Queue[bytes] = asyncio.Queue(maxsize=100)
@@ -252,9 +251,9 @@ class Engine:
             await self._attempt(rubric, "research_failed", "The notes for this topic are not ready. Try again.")
             # After a reconnect, carry on from the probes.
             if not any(line.phase == "recall" for line in session.transcript):
-                await self.ask(grill.OPENER, "recall")
+                await self.ask(self.grill.OPENER, "recall")
             while turn := await self._attempt(
-                    lambda: grill.next_turn(session), "llm_failed", "Feynman lost the thread. Try again."):
+                    lambda: self.grill.next_turn(session), "llm_failed", "Feynman lost the thread. Try again."):
                 await self.ask(turn, "probe")
 
         try:
@@ -291,9 +290,14 @@ class Engine:
         self.flags["skip"].clear()
         await self.send("gap", gap=gap.model_dump())
         try:
-            answer = await self._race(self.ask(Turn(text=gap.prompt, kind="question"), "repair"), skip=Skipped)
-            fixed = await self._attempt(lambda: grill.check_repair(self.session, gap, answer),
-                                        "llm_failed", "Feynman lost the thread. Try again.")
+            fixed, turn = False, Turn(text=gap.prompt, kind="question")
+            for last_try in (False, True):
+                answer = await self._race(self.ask(turn, "repair"), skip=Skipped)
+                fixed, turn = await self._attempt(
+                    lambda: self.grill.check_repair(self.session, gap, answer, last_try),
+                    "llm_failed", "Feynman lost the thread. Try again.")
+                if turn is None:
+                    break
             gap.status = "repaired" if fixed else "skipped"
         except Skipped:
             gap.status = "skipped"
@@ -306,7 +310,7 @@ class Engine:
         while True:
             try:
                 self.session.result = await self._attempt(
-                    lambda: grill.grade(self.session), "grading_failed", "Grading failed. Try again.")
+                    lambda: self.grill.grade(self.session), "grading_failed", "Grading failed. Try again.")
                 break
             except (Skipped, Ended):  # grading cannot be skipped
                 self.flags["skip"].clear()

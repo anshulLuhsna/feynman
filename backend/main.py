@@ -17,6 +17,7 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env")  # real environment va
 
 from backend import contract, stub_brain  # noqa: E402
 from backend.contract import ErrorInfo, Session  # noqa: E402
+from backend.grill import real, script  # noqa: E402
 from backend.voice.engine import Engine  # noqa: E402
 from backend.voice.mock import MockSpeech  # noqa: E402
 from backend.voice.sarvam import SarvamSpeech  # noqa: E402
@@ -198,7 +199,7 @@ async def voice(ws: WebSocket, session_id: str) -> None:
         except RuntimeError:  # already closed
             pass
     try:
-        await Engine(ws, session, make_speech()).run()
+        await Engine(ws, session, make_speech(), script if MOCK else real).run()
     finally:
         if _voices.get(session_id) is ws:
             del _voices[session_id]

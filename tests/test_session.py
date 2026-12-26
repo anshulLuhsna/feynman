@@ -5,7 +5,8 @@ from contextlib import contextmanager
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import contract, grill
+from backend import contract
+from backend.grill import script
 from backend.main import app
 from backend.voice.mock import MockSpeech
 
@@ -152,7 +153,7 @@ def test_skip_pretest_and_gap(client):
         play(ws, lambda e: e["type"] == "stage")
         assert contract.get(sid).pretest.answer is None
 
-        contract.get(sid).result = client.portal.call(grill.grade, contract.get(sid))
+        contract.get(sid).result = client.portal.call(script.grade, contract.get(sid))
         contract.get(sid).stage = "repair"
         ws.send_json({"type": "start", "phase": "repair"})
         play(ws, lambda e: e["type"] == "speech.text")
