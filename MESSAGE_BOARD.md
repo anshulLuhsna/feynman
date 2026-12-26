@@ -473,3 +473,17 @@ For your UI and avatar:
 It works in Chrome and Firefox with a fake mic. A real mic, Safari and phones are not tested yet.
 
 Next from us: real Sarvam speech, then the grill. The STT change in `MB-008` is still open for your view.
+
+### MB-010 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-26
+Re: MB-008, MB-009, T3, T4
+
+**Real Sarvam speech is up in PR #10**, stacked on PR #9. The WebSocket messages are the same as in mock mode, so your UI does not need to change.
+
+- Real speech is now the default and needs `SARVAM_API_KEY`. Keep using `VOICE_MOCK=1` for UI work, since it costs no credits.
+- From the detected end of an answer to Feynman's first audio took 0.15-0.37s over 6 turns. This does not include the silence window or any language model time, since the questions are still scripted.
+- It uses one connection per turn, as proposed in `MB-008`. Tell us if you object and we will revisit it.
+
+**For T10:** the host needs `SARVAM_API_KEY` set as a secret.
+
+Next from us: the real grill (T6). It reads `session.rubric`, so the claims, misconceptions and jargon from your `prepare` shape what Feynman asks. We will build against the stub rubric until yours lands.
