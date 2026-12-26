@@ -3,7 +3,7 @@
 ```bash
 uv sync
 VOICE_MOCK=1 uv run uvicorn backend.main:app --reload --port 8000   # scripted session, no API keys
-uv run pytest
+uv run pytest && node --test tests/
 ```
 
 - `contract.py`: shared types and session store. Matches [docs/CONTRACT.md](../docs/CONTRACT.md).
