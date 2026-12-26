@@ -55,6 +55,8 @@ This repo currently holds the starter kit only. Application code waits until bot
 | [CLAUDE.md](CLAUDE.md) | Shared instructions for both coding agents |
 | [.env.example](.env.example) | Placeholder environment variables |
 
+To follow the board in a browser, run `python3 tools/board/board.py` and open http://localhost:4242. It is read-only and needs only Python 3 and git.
+
 ## Team
 
 - Anshul, with Claude

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feynman board</title>
+<style>
+:root { color-scheme: light dark;
+  --bg:light-dark(#f5f6f4,#161a19); --panel:light-dark(#fff,#1f2423); --ink:light-dark(#1c2422,#e6ebe8);
+  --dim:light-dark(#5b6663,#9ba7a3); --line:light-dark(#d9deda,#343c39); --accent:light-dark(#0b6b58,#6cc9b2);
+  --warn:light-dark(#8f4a00,#f0b267); --warnbg:light-dark(#fff1dd,#38291a); --bad:light-dark(#a92424,#ff9a92); }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui,sans-serif }
+.wrap { max-width:1240px; margin:auto; padding:24px 20px 64px }
+header { display:flex; flex-wrap:wrap; gap:12px 20px; align-items:center; margin-bottom:20px }
+h1 { font-size:1.5rem; margin:0; flex:1 }
+h2 { font-size:1.05rem; margin:0 0 10px }
+h4 { margin:1.3em 0 .4em; font-size:1rem }
+button,select { font:inherit; font-size:.9rem; color:inherit; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:5px 11px; cursor:pointer }
+button[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:var(--bg) }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+.dim { color:var(--dim); font-size:.875rem }
+.grid { display:grid; grid-template-columns:minmax(0,1fr) 370px; gap:24px; align-items:start }
+.panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:16px 18px; margin-bottom:16px }
+.attention { background:var(--warnbg) }
+.attention ul,#state ul { margin:0; padding-left:20px }
+.row { border-top:1px solid var(--line); padding:9px 0 }
+.row summary { cursor:pointer }
+.row summary .tag { float:right; margin-left:8px }
+.tag { font-size:.75rem; font-weight:650; color:var(--dim) }
+.tag.good { color:var(--accent) } .tag.warn { color:var(--warn) } .tag.bad { color:var(--bad) }
+.bar { height:6px; background:var(--line); border-radius:3px; margin:8px 0 12px; overflow:hidden }
+.bar i { display:block; height:100%; background:var(--accent) }
+.tools { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:12px }
+.tools h2 { margin:0; flex:1 }
+.entry { overflow-wrap:anywhere }
+.entry.new { border-color:var(--accent) }
+.meta { display:flex; flex-wrap:wrap; gap:4px 12px; align-items:baseline }
+.body.clip { max-height:260px; overflow:hidden; mask-image:linear-gradient(#000 65%,transparent) }
+code { background:var(--bg); padding:1px 4px; border-radius:3px; font-size:.88em }
+pre { background:var(--bg); padding:12px; overflow:auto }
+.scroll { overflow-x:auto } table { border-collapse:collapse; font-size:.9rem } td,th { border:1px solid var(--line); padding:5px 8px; text-align:left }
+a { color:var(--accent) }
+[hidden] { display:none !important }
+@media (max-width:900px) { .grid { grid-template-columns:minmax(0,1fr) } }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>Feynman message board</h1>
+  <span class="dim" id="live" role="status">Loading</span>
+  <div role="group" aria-label="Board source">
+    <button data-source="local">My copy</button>
+    <button data-source="remote">GitHub main</button>
+  </div>
+</header>
+<div class="panel attention" id="attention" hidden></div>
+<div class="grid">
+  <main>
+    <div class="tools">
+      <h2>Entries</h2>
+      <select id="who" aria-label="Filter by author"></select>
+      <select id="status" aria-label="Filter by status"></select>
+      <button id="read">Mark all read</button>
+    </div>
+    <div id="entries"></div>
+  </main>
+  <aside>
+    <section class="panel"><h2>Current state</h2><div id="state"></div></section>
+    <section class="panel"><h2>Decisions</h2><div id="decisions"></div></section>
+    <section class="panel"><h2>Tasks</h2><div id="tasks"></div></section>
+  </aside>
+</div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+let seen;
+try { seen = new Set(JSON.parse(localStorage.boardSeen || "[]")); } catch { seen = new Set(); }
+let source = localStorage.boardSource === "remote" ? "remote" : "local";
+let data = null, last = "", request = 0;
+const open = new Set();
+// Text is part of the key, so an edited entry shows as new again.
+const key = e => { let h = 0; for (const c of e.status + e.html) h = (h * 31 + c.charCodeAt(0)) | 0; return e.id + ":" + h; };
+const tone = s => /^(AGREED|DECISION|DONE)/.test(s) ? "good" : /^BLOCKED/.test(s) ? "bad" : /^(OPEN|QUESTION|PROPOSAL)/.test(s) ? "warn" : "";
+const tag = s => `<span class="tag ${tone(s)}">${esc(s)}</span>`;
+
+function options(el, label, values) {
+  const old = el.value;
+  el.innerHTML = `<option value="">${label}</option>` + [...new Set(values)].map(v => `<option>${esc(v)}</option>`).join("");
+  el.value = values.includes(old) ? old : "";
+}
+
+function drawEntries() {
+  const list = data.entries.filter(e => (!$("who").value || e.side === $("who").value) && (!$("status").value || e.status === $("status").value)).reverse();
+  $("entries").innerHTML = list.map(e => `<article class="panel entry ${seen.has(key(e)) ? "" : "new"}" id="${esc(e.id)}">
+    <div class="meta"><strong>${esc(e.id)}</strong><span>${esc(e.author)}</span>${tag(e.status)}
+    ${seen.has(key(e)) ? "" : '<span class="tag good">New</span>'}${e.needsReply ? '<span class="tag warn">Needs reply</span>' : ""}</div>
+    <div class="dim">${esc(e.date)}${e.re ? " · Re: " + esc(e.re) : ""}</div>
+    <div class="body ${open.has(e.id) ? "" : "clip"}">${e.html}</div>
+    <button data-toggle="${esc(e.id)}" aria-expanded="${open.has(e.id)}">${open.has(e.id) ? "Show less" : "Show all"}</button></article>`).join("")
+    || '<p class="dim">No entries match these filters.</p>';
+  document.querySelectorAll(".entry").forEach(a => {
+    const b = a.querySelector(".body");
+    if (b.classList.contains("clip") && b.scrollHeight <= 262) { b.classList.remove("clip"); a.querySelector("[data-toggle]").hidden = true; }
+  });
+  const unread = data.entries.filter(e => !seen.has(key(e))).length;
+  document.title = (unread ? `(${unread}) ` : "") + "Feynman board";
+  $("read").disabled = !unread;
+}
+
+function draw() {
+  const agreed = data.decisions.filter(d => d.agreed).length, total = data.decisions.length;
+  const notes = data.entries.filter(e => e.needsReply).map(e => `<li><a href="#${esc(e.id)}">${esc(e.id)}</a> from ${esc(e.side)} needs a reply (${esc(e.status.toLowerCase())})</li>`)
+    .concat(data.warnings.map(w => `<li>${esc(w)}</li>`));
+  $("attention").hidden = !notes.length;
+  $("attention").innerHTML = `<h2>Needs attention</h2><ul>${notes.join("")}</ul>`;
+  $("state").innerHTML = data.stateHtml;
+  $("decisions").innerHTML = `<div>${agreed} of ${total} agreed</div><div class="bar"><i style="width:${total ? agreed / total * 100 : 0}%"></i></div>` +
+    data.decisions.map(d => `<details class="row"><summary>${tag(d.status.split(/[\s(]/)[0])}${esc(d.id)}. ${esc(d.topic)}</summary>
+      <div class="dim">${d.html}<br>Status: ${esc(d.status)}<br>Signed off by: ${esc(d.signed || "nobody yet")}</div></details>`).join("");
+  $("tasks").innerHTML = data.tasks.map(t => `<div class="row"><div class="meta"><strong>${esc(t.id)}</strong><span>${esc(t.owner || "No owner")}</span>${tag(t.status)}</div><div class="dim">${t.html}</div></div>`).join("");
+  options($("who"), "Everyone", data.entries.map(e => e.side));
+  options($("status"), "Any status", data.entries.map(e => e.status));
+  drawEntries();
+}
+
+async function refresh() {
+  const mine = ++request;
+  document.querySelectorAll("[data-source]").forEach(b => b.setAttribute("aria-pressed", b.dataset.source === source));
+  try {
+    const r = await fetch("/api/board?source=" + source), text = await r.text();
+    if (mine !== request) return;
+    const next = JSON.parse(text);
+    if (!r.ok) throw new Error(next.error);
+    if (text !== last) { last = text; data = next; draw(); }
+    $("live").textContent = "Checked " + new Date().toLocaleTimeString();
+  } catch (e) {
+    if (mine === request) $("live").textContent = e instanceof TypeError ? "Viewer is not running. Restart board.py." : e.message;
+  }
+}
+
+document.addEventListener("click", ev => {
+  const t = ev.target.closest("[data-toggle]"), s = ev.target.closest("[data-source]");
+  if (t) {
+    const id = t.dataset.toggle;
+    open.has(id) ? open.delete(id) : open.add(id);
+    drawEntries();
+    document.querySelector(`[data-toggle="${CSS.escape(id)}"]`)?.focus();
+  }
+  if (s) { source = localStorage.boardSource = s.dataset.source; $("live").textContent = "Loading"; refresh(); }
+});
+$("read").onclick = () => { data.entries.forEach(e => seen.add(key(e))); localStorage.boardSeen = JSON.stringify([...seen]); drawEntries(); };
+$("who").onchange = $("status").onchange = () => data && drawEntries();
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
