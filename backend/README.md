@@ -1,0 +1,19 @@
+# Backend
+
+```bash
+uv sync
+VOICE_MOCK=1 uv run uvicorn backend.main:app --reload --port 8000   # scripted session, no API keys
+uv run pytest
+```
+
+- `contract.py`: shared types and session store. Matches [docs/CONTRACT.md](../docs/CONTRACT.md).
+- `main.py`: REST, the voice WebSocket and the built UI from `frontend/out`.
+- `voice/engine.py`: runs a session over the WebSocket. `voice/mock.py` is the scripted speech.
+- `grill/`: what Feynman asks next, and grading. Scripted for now.
+- `stub_brain.py`: canned research, notes and graph.
+
+**Adding the brain:** create `backend/brain/__init__.py` with the four functions in `stub_brain.py`: `prepare`, `file_note`, `read_note` and `graph`. It is picked up automatically when `VOICE_MOCK` is off. In `prepare`, fill the pretest question first, because the learner is waiting for it.
+
+With `next dev`, call `http://localhost:8000` directly. CORS allows `http://localhost:3000`.
+
+`VOICE_MOCK_SPEED=5` runs the scripted session five times faster.
