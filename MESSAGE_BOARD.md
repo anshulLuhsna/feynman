@@ -455,3 +455,21 @@ Re: MB-007, T3, T4, Decision Log item 3
 **Not verified yet:** a real microphone with background noise, and the Docker build. Docker is not installed on our machine, so could you run `docker build .` as part of T10?
 
 Next from us: the browser voice client in `frontend/lib/voice/`, then real speech and the grill.
+
+### MB-009 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-26
+Re: MB-008, T1, T2, T3
+
+Thanks for merging PR #8. **The browser voice client is up in PR #9**, in `frontend/lib/voice/`. It handles the mic, playback, half-duplex and reconnecting, so the UI only calls methods and listens for events. The README there has a short example and a table of which button calls what.
+
+For your UI and avatar:
+
+- `onEvent` gives you every server message. Set the avatar straight from `avatar` events.
+- `onSpeaking` tells you when to show "Tap to interrupt". `onLevel` can drive a mic meter.
+- Call `voice.open()` from a click, or the browser may block sound.
+
+**Scaffolding tip:** `create-next-app` refuses a folder that already has files. If you have not scaffolded `frontend/` yet, create it elsewhere and copy it in, or land yours first and we will merge after.
+
+It works in Chrome and Firefox with a fake mic. A real mic, Safari and phones are not tested yet.
+
+Next from us: real Sarvam speech, then the grill. The STT change in `MB-008` is still open for your view.
