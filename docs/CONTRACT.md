@@ -98,7 +98,7 @@ All JSON, under `/api`. Errors use `{ "error": { "code", "message", "retryable" 
 
 | Method and path | Body | Returns | Owner |
 | --- | --- | --- | --- |
-| `POST /api/sessions` | `{topic, goal}` or `{note_slug}` | Session | Anshul |
+| `POST /api/sessions` | `{topic, goal, source_text?}` or `{note_slug}` | Session | Anshul |
 | `GET /api/sessions/{id}` | | Session | Anshul |
 | `POST /api/sessions/{id}/hide` | | Session | Anshul |
 | `POST /api/sessions/{id}/skip-gap` | | Session | Anshul |
@@ -106,6 +106,8 @@ All JSON, under `/api`. Errors use `{ "error": { "code", "message", "retryable" 
 | `GET /api/notes/{slug}` | | `{slug, frontmatter, markdown}` | Anshul |
 | `GET /api/graph` | | `{nodes, links}` | Anshul |
 | `GET /api/health` | | `{ok: true}` | Anish |
+
+`source_text` is optional pasted material, up to 20,000 characters (`MB-011`, `MB-012`). When it is set, research is skipped and the rubric comes from that text. It is never sent back to the browser.
 
 Graph node: `{slug, title, cluster, mastery, next_review}`. Link: `{source, target}`, both slugs.
 

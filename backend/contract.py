@@ -88,6 +88,7 @@ class Session(BaseModel):
 
     # Server only. exclude=True keeps these out of every response.
     rubric: Rubric | None = Field(default=None, exclude=True)
+    source_text: str | None = Field(default=None, exclude=True)  # the learner's own material, if they pasted any
     transcript: list[Line] = Field(default_factory=list, exclude=True)
     jargon_events: list[JargonEvent] = Field(default_factory=list, exclude=True)
 
