@@ -1,0 +1,216 @@
+# Session and Voice Contract (v0 draft)
+
+Status: PROPOSAL in `MB-005`. Not final until both sides sign off on [MESSAGE_BOARD.md](../MESSAGE_BOARD.md).
+
+This is the agreed boundary between the UI, the brain pipeline and the live voice path. Change it only through a board entry. After sign-off it becomes `backend/contract.py` (Pydantic) and `frontend/lib/contract.ts`. Both must match this file.
+
+## 1. Who owns what
+
+| Path | Owner | Slices |
+| --- | --- | --- |
+| `frontend/` except `frontend/lib/voice/` | Anshul | T1, T2, T8 |
+| `frontend/lib/voice/` (mic, playback, socket client) | Anish | T3, T4 |
+| `backend/brain/` (pretest, Exa, brief, rubric, notes, graph) | Anshul | T5, T7, T9 |
+| `backend/voice/` (WSS, STT, TTS, live loop) | Anish | T3, T4 |
+| `backend/grill/` (turn policy, jargon, grading, mastery gate) | Anish | T6 |
+| `backend/main.py`, `backend/contract.py`, `Dockerfile` | Anish | skeleton |
+| Host, volume, HTTPS, live URL | Anshul | T10 |
+
+One FastAPI app serves the REST API, the WebSocket and the built UI from one origin. The UI therefore has to build to static files (`output: "export"` in Next.js).
+
+## 2. Session
+
+The server owns the session and is the only side that changes `stage`. Sessions live in memory for v1. Only notes are written to disk.
+
+```json
+{
+  "id": "s_8f3a",
+  "topic": "How HTTPS keeps a login safe",
+  "goal": "Explain it to a 12-year-old with one analogy",
+  "stage": "brief",
+  "pretest": { "question": "...", "answer": null },
+  "brief": {
+    "markdown": "...",
+    "sources": [{ "title": "...", "url": "https://..." }],
+    "cached": false
+  },
+  "result": null,
+  "note_slug": null,
+  "error": null
+}
+```
+
+### Stages
+
+`pretest` → `research` → `brief` → `gap` → `grill` → `repair` → `filed`
+
+| Stage | Leaves when |
+| --- | --- |
+| `pretest` | The learner answers or skips. Research starts in the background when the session is created. |
+| `research` | The brief and rubric are ready. Skipped if they already are. |
+| `brief` | The UI calls `/hide` |
+| `gap` | 10s pass, or the UI calls `/skip-gap` |
+| `grill` | Free recall and up to 3 probes are done, or the learner ends it |
+| `repair` | Every gap is restated or skipped. Skipped if there are no gaps. |
+| `filed` | The note is written. End of session. |
+
+If a step fails, `stage` stays where it is and `error` is set to `{ "code", "message", "retryable" }`.
+
+A re-interview creates a new session from a note and starts at `grill`.
+
+### Hidden rubric
+
+Never sent to the browser, in REST or WSS.
+
+```json
+{
+  "claims": [{ "id": "c1", "text": "...", "required": true }],
+  "misconceptions": ["..."],
+  "jargon": ["TLS", "certificate"],
+  "analogy_targets": ["..."]
+}
+```
+
+`jargon` has at most 12 terms (`MB-002` item 10).
+
+### Result
+
+```json
+{
+  "mastery": "shaky",
+  "final": false,
+  "covered": ["c1", "c3"],
+  "gaps": [{ "id": "c2", "prompt": "How does the browser know it reached the real site?", "status": "open" }],
+  "jargon_events": [{ "phrase": "public key", "resolved": true }],
+  "analogy": "Like a sealed envelope...",
+  "transcript": [{ "role": "learner", "phase": "recall", "text": "..." }]
+}
+```
+
+- `mastery`: `learning` | `shaky` | `mastered`
+- Gap `status`: `open` | `repaired` | `skipped`
+- `prompt` is written for the learner and must not leak the rubric claim.
+- `final` becomes `true` after repair. Only a final result can say `mastered`.
+
+## 3. REST
+
+All JSON, under `/api`. Errors use `{ "error": { "code", "message", "retryable" } }`.
+
+| Method and path | Body | Returns | Owner |
+| --- | --- | --- | --- |
+| `POST /api/sessions` | `{topic, goal}` or `{note_slug}` | Session | Anshul |
+| `GET /api/sessions/{id}` | | Session | Anshul |
+| `POST /api/sessions/{id}/hide` | | Session | Anshul |
+| `POST /api/sessions/{id}/skip-gap` | | Session | Anshul |
+| `POST /api/sessions/{id}/file` | | Session with `note_slug` | Anshul |
+| `GET /api/notes/{slug}` | | `{slug, frontmatter, markdown}` | Anshul |
+| `GET /api/graph` | | `{nodes, links}` | Anshul |
+| `GET /api/health` | | `{ok: true}` | Anish |
+
+Graph node: `{slug, title, cluster, mastery, next_review}`. Link: `{source, target}`, both slugs.
+
+During `research`, the UI polls `GET /api/sessions/{id}` once a second. `brief.sources` can fill in before `brief.markdown`.
+
+## 4. Voice WebSocket
+
+`wss://<origin>/api/sessions/{id}/voice`, one connection per session. It is used in the `pretest`, `grill` and `repair` stages.
+
+### Audio
+
+| Direction | Format |
+| --- | --- |
+| Browser → server | Binary frames: raw PCM, signed 16-bit little-endian, mono, 16 kHz, about 100 ms (3,200 bytes) |
+| Server → browser | Binary frames: raw PCM, signed 16-bit little-endian, mono, 24 kHz |
+
+Binary frames are always audio. Text frames are always JSON with a `type`. Server audio belongs to the most recent `speech.start`.
+
+The mic is half-duplex. The browser stops sending audio at `speech.start`, and starts again after `speech.end` once local playback has finished. It then sends `playback.done`. The server ignores mic audio until that arrives. The server also keeps the Sarvam sockets alive, which close after 60 seconds idle.
+
+### Browser → server
+
+| `type` | Fields | Meaning |
+| --- | --- | --- |
+| `start` | `phase` | Mic is ready. Begin `pretest`, `recall` or `repair`. |
+| `done` | | "I'm done" was pressed. End this turn now. |
+| `interrupt` | `turn` | "Tap to interrupt" was pressed. Stop speaking and listen. |
+| `playback.done` | `turn` | Local playback finished |
+| `retry` | | Repeat the failed turn |
+| `skip` | | Skip the pretest or the current gap |
+| `end` | | End the grill early and grade what we have |
+
+### Server → browser
+
+| `type` | Fields | Meaning |
+| --- | --- | --- |
+| `ready` | `stage`, `phase` | Connected. Also sent after a reconnect. |
+| `avatar` | `state` | One of the 7 states in [SPEC.md](../SPEC.md) section 2.3 |
+| `transcript` | `text`, `final` | Live caption of the learner |
+| `speech.start` | `turn`, `kind` | Feynman starts speaking. `kind`: `question`, `probe`, `skeptical`, `praise`, `close` |
+| `speech.text` | `turn`, `text` | Caption for the next part of the speech |
+| `speech.end` | `turn`, `interrupted` | No more audio for this turn |
+| `jargon` | `phrase` | The phrase being called out, for highlighting |
+| `gap` | `gap` | The gap now being repaired |
+| `stage` | `stage` | The session moved to a new stage |
+| `result` | `result` | Sent after the grill, and again as final after repair |
+| `error` | `code`, `message`, `retryable` | The turn failed visibly. The UI shows Retry. |
+| `metrics` | `turn`, `stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, `total_ms` | Timing for the latency budget |
+
+`turn` is a number that goes up by one for each thing Feynman says. After an `interrupt`, the browser drops audio until the next `speech.start`.
+
+`avatar` is sent just before the matching speech or caption, so both change together. The UI only renders the state and never works it out itself.
+
+### Phases and silence window
+
+| Phase | Stage | `silence_duration_ms` |
+| --- | --- | --- |
+| `pretest` | `pretest` | 1200 |
+| `recall` | `grill` | 2200 |
+| `probe` | `grill` | 1200 |
+| `repair` | `repair` | 1200 |
+
+The server moves from `recall` to `probe` by itself.
+
+### Example turn
+
+```text
+browser  {"type":"start","phase":"recall"}
+server   {"type":"avatar","state":"probing"}
+server   {"type":"speech.start","turn":1,"kind":"question"}
+server   {"type":"speech.text","turn":1,"text":"Explain it to me from scratch. No notes."}
+server   <binary audio> ...
+server   {"type":"speech.end","turn":1,"interrupted":false}
+browser  {"type":"playback.done","turn":1}
+server   {"type":"avatar","state":"listening"}
+browser  <binary audio> ...
+server   {"type":"transcript","text":"So basically it uses encryption","final":true}
+server   {"type":"avatar","state":"skeptical"}
+server   {"type":"jargon","phrase":"encryption"}
+server   {"type":"speech.start","turn":2,"kind":"skeptical"}
+```
+
+## 5. Inside the backend
+
+These are the only calls that cross the brain and voice boundary. Each side can stub the other's until it lands.
+
+```python
+# backend/brain (Anshul)
+async def prepare(session: Session) -> None        # fills pretest, brief and rubric
+async def file_note(session: Session) -> str       # writes the note, returns its slug
+
+# backend/grill (Anish)
+async def grade(session: Session) -> Result        # called after the grill and after repair
+```
+
+Both sides use the shared session store in `backend/contract.py`: `get(id)`, `save(session)` and `set_stage(session, stage)`.
+
+LLM calls go through one OpenAI-compatible client that reads `LIVE_LLM`, `BRAIN_LLM` and the matching key and base URL.
+
+## 6. Mock first
+
+Anish's skeleton includes a mock mode (`VOICE_MOCK=1`) that plays a scripted session over the same WebSocket without any API keys. Anshul can then build the UI and avatar before the real voice loop works.
+
+## 7. Open points
+
+1. Is a static Next.js export OK? If you need server rendering, we have to run Node in the container too.
+2. Is `frontend/lib/voice/` the right place for the voice client?
+3. Is one spoken pretest question over the same WebSocket OK, with Skip as the way out?
