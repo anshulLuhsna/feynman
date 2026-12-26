@@ -3,12 +3,13 @@
 ```bash
 uv sync
 VOICE_MOCK=1 uv run uvicorn backend.main:app --reload --port 8000   # scripted session, no API keys
+uv run uvicorn backend.main:app --reload --port 8000                # real Sarvam speech, needs SARVAM_API_KEY in .env
 uv run pytest && node --test tests/
 ```
 
 - `contract.py`: shared types and session store. Matches [docs/CONTRACT.md](../docs/CONTRACT.md).
 - `main.py`: REST, the voice WebSocket and the built UI from `frontend/out`.
-- `voice/engine.py`: runs a session over the WebSocket. `voice/mock.py` is the scripted speech.
+- `voice/engine.py`: runs a session over the WebSocket. `voice/sarvam.py` is real speech and `voice/mock.py` is scripted speech.
 - `grill/`: what Feynman asks next, and grading. Scripted for now.
 - `stub_brain.py`: canned research, notes and graph.
 

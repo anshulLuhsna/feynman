@@ -5,6 +5,7 @@ import logging
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -12,10 +13,13 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from backend import contract, stub_brain
-from backend.contract import ErrorInfo, Session
-from backend.voice.engine import Engine
-from backend.voice.mock import MockSpeech
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")  # real environment variables win
+
+from backend import contract, stub_brain  # noqa: E402
+from backend.contract import ErrorInfo, Session  # noqa: E402
+from backend.voice.engine import Engine  # noqa: E402
+from backend.voice.mock import MockSpeech  # noqa: E402
+from backend.voice.sarvam import SarvamSpeech  # noqa: E402
 
 log = logging.getLogger(__name__)
 MOCK = os.getenv("VOICE_MOCK") == "1"
@@ -165,6 +169,10 @@ async def graph() -> dict:
     return await brain.graph()
 
 
+def make_speech():
+    return MockSpeech(float(os.getenv("VOICE_MOCK_SPEED", "1"))) if MOCK else SarvamSpeech()
+
+
 @app.websocket("/api/sessions/{session_id}/voice")
 async def voice(ws: WebSocket, session_id: str) -> None:
     await ws.accept()
@@ -174,9 +182,9 @@ async def voice(ws: WebSocket, session_id: str) -> None:
                             "retryable": False})
         await ws.close(4004)
         return
-    if not MOCK:
-        await ws.send_json({"type": "error", "code": "not_built", "retryable": False,
-                            "message": "Real voice is not built yet. Run with VOICE_MOCK=1."})
+    if not MOCK and not os.getenv("SARVAM_API_KEY"):
+        await ws.send_json({"type": "error", "code": "not_configured", "retryable": False,
+                            "message": "Voice is not set up. Add SARVAM_API_KEY, or run with VOICE_MOCK=1."})
         await ws.close(4001)
         return
     # One connection per session: a new tab or a reconnect replaces the old one.
@@ -188,7 +196,7 @@ async def voice(ws: WebSocket, session_id: str) -> None:
         except RuntimeError:  # already closed
             pass
     try:
-        await Engine(ws, session, MockSpeech(float(os.getenv("VOICE_MOCK_SPEED", "1")))).run()
+        await Engine(ws, session, make_speech()).run()
     finally:
         if _voices.get(session_id) is ws:
             del _voices[session_id]

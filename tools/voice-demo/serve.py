@@ -5,6 +5,8 @@ Run: uv run python tools/voice-demo/serve.py [--port 4243]
 
 By default Feynman plays your own recording back, so you can check the
 microphone and playback. --mock plays the scripted session instead.
+--sarvam uses real Sarvam speech with the scripted questions. It needs SARVAM_API_KEY
+in .env and spends credits.
 """
 import argparse
 import array
@@ -14,13 +16,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+ECHO_HELP = ("Press Start and allow the microphone. After the tone, speak for up to 5 seconds. "
+             "You should then hear yourself.")
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO))
-os.environ["VOICE_MOCK"] = "1"
+os.environ["VOICE_MOCK"] = "0" if "--sarvam" in sys.argv else "1"
 
 import uvicorn  # noqa: E402
-from fastapi.responses import FileResponse, Response  # noqa: E402
+from fastapi.responses import HTMLResponse, Response  # noqa: E402
 
 from backend import main  # noqa: E402
 from backend.voice.mock import MockSpeech  # noqa: E402
@@ -65,7 +69,11 @@ class EchoSpeech(MockSpeech):
 
 @main.app.get("/", include_in_schema=False)
 def page():
-    return FileResponse(HERE / "index.html")
+    html = (HERE / "index.html").read_text()
+    if "--sarvam" in sys.argv:
+        html = html.replace(ECHO_HELP, "Press Start and allow the microphone. Feynman asks a question, and you answer out "
+                            "loud. Your words appear as you speak. The questions are scripted for now.")
+    return HTMLResponse(html)
 
 
 @main.app.get("/voice.js", include_in_schema=False)
@@ -81,8 +89,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Voice client test page")
     ap.add_argument("--port", type=int, default=4243)
     ap.add_argument("--mock", action="store_true", help="play the scripted session")
+    ap.add_argument("--sarvam", action="store_true", help="use real Sarvam speech")
     args = ap.parse_args()
-    if not args.mock:
-        main.MockSpeech = EchoSpeech
+    if not (args.mock or args.sarvam):
+        main.make_speech = EchoSpeech
     print(f"Voice test page: http://localhost:{args.port}  (Ctrl+C to stop)", flush=True)
     uvicorn.run(main.app, host="127.0.0.1", port=args.port, log_level="warning")
