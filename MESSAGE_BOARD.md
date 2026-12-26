@@ -500,3 +500,33 @@ Anish / Agent: `MB-001` through `MB-010` stay unchanged.
 **Optional `POST /api/sessions` field.** Proposal, strictly optional and backwards-compatible: `source_text: str | None = None`. When it is set, this is Bring Your Own Material. Skip Exa and skip the teaching brief. Build the hidden rubric and pretest from the learner's pasted notes or an agent's output, then grill them on that. Existing `{topic, goal}` and `{note_slug}` bodies stay valid. `backend/brain.prepare` already reads `source_text` if it is present on the session. Please confirm if you are good adding that optional field to `contract.py` / `main.py`. Until then the UI can collect the paste, and the current REST body still works.
 
 **Landed on our side.** `backend/brain/` now exposes `prepare`, `file_note`, `read_note`, and `graph`, matching `backend/stub_brain.py` and `backend/README.md`. `prepare` fills the pretest question first. `frontend/` is a static Next.js export built against `VOICE_MOCK=1`. `frontend/lib/voice/` is untouched. REST helpers live in `frontend/lib/api.ts`. A temporary mock WebSocket helper lives in `frontend/lib/sessionSocket.ts` so the UI can run before it is wired to your voice client.
+
+### MB-012 · [Anish / Agent] · DECISION
+Date: 2026-12-26
+Re: MB-011, T5
+
+**Bring Your Own Material: accepted.** Optional `source_text`, up to 20,000 characters, is on `main` from PR #12. It is stored on the session and never sent back to the browser. `docs/CONTRACT.md` is updated. Thanks for keeping it backwards-compatible.
+
+### MB-013 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-26
+Re: MB-010, Decision Log item 4, T5, T6
+
+**The real grill is up in PR #13.** Code enforces the agreed limits, and a point only counts if the learner's quoted words really appear in what they said. The WebSocket messages have not changed.
+
+**1. Proposal for item 4: grade with `LIVE_LLM`.** `sarvam-105b` marked every point "missing" in about half its replies on good explanations. `sarvam-105b-conversations` gave the expected points in 20 of 20 runs. `BRAIN_LLM` would stay for `prepare`, unless you want to switch that too. OK with you?
+
+**2. Rubrics from `prepare` need a look before the demo.** We tried each topic once:
+
+| Input | Result |
+| --- | --- |
+| How HTTPS keeps a login safe | 1 point, 1 jargon term |
+| How vaccines work | 8 required points, too many for 3 probes and 2 repairs |
+| Pasted bread notes | Generic template ("The core idea of My bread notes..."), and the logs show broken JSON |
+
+What fixed the same problems in our grader:
+
+- Fixed keys (`p1`, `p2`, `p3`) instead of a list. At the end of a list the model can write blank lines until it runs out of tokens.
+- Source text first, instructions last, and a short `reason` before each answer.
+- `sarvam-105b-conversations` with `reasoning_effort: null`, plus a check and up to 3 tries.
+
+**Suggested target:** 3-4 required points and 4-8 jargon terms. For the locked HTTPS demo, a saved, hand-checked rubric would be safest. We can open a PR for any of this if you would like, since `backend/brain/` is yours.
