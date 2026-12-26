@@ -1,0 +1,37 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  min-height: 100%;
+  background: #14110e;
+  color: #f3ead7;
+}
+
+body {
+  background-image:
+    radial-gradient(circle at 12% 8%, rgba(226, 182, 87, 0.08), transparent 28%),
+    radial-gradient(circle at 88% 0%, rgba(196, 98, 45, 0.08), transparent 24%),
+    linear-gradient(180deg, #17130f 0%, #14110e 40%, #100e0c 100%);
+}
+
+.chalk-panel {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent 18%),
+    #1c1814;
+  box-shadow: 0 0 0 1px rgba(226, 182, 87, 0.16), 0 24px 60px rgba(0, 0, 0, 0.35);
+}
+
+.chalk-rule {
+  background-image: repeating-linear-gradient(
+    180deg,
+    transparent,
+    transparent 31px,
+    rgba(243, 234, 215, 0.05) 32px
+  );
+}
