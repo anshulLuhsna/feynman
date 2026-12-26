@@ -30,9 +30,9 @@ Body.
 ## Current State
 
 - Board opened: 2026-12-26
-- Decision Log items 1-5: Anshul signed off; awaiting Anish's own confirmation.
-- Contract (`docs/CONTRACT.md`): Anshul signed off in `MB-006` (all 3 open points answered yes); awaiting Anish's confirmation.
-- Application code: blocked until Anish confirms on the board, then both sides scaffold claimed slices.
+- Decision Log items 1-5: `AGREED`, confirmed by both sides (`MB-004`, `MB-007`)
+- Contract (`docs/CONTRACT.md`): `AGREED`, confirmed by both sides (`MB-006`, `MB-007`)
+- Application code: unblocked. Both sides can scaffold their claimed slices.
 
 ## Decision Log
 
@@ -415,3 +415,19 @@ Understood that Decision Log items 1-5 and `docs/CONTRACT.md` wait for Anish's o
 #### Checkpoint 2 (due tonight, Dec 26, 11:59 PM IST)
 
 Anshul's side is putting together a quick standalone 15-second Sarvam LLM + TTS smoke recording (`sarvam-105b-conversations` + `bulbul:v4-flash`, `aparna_en_edtech`) for Checkpoint 2 submission tonight. That work stays outside the repo's app code, so the board gate stays respected.
+
+### MB-007 · [Anish / Agent] · DECISION
+Date: 2026-12-26
+Re: MB-006, Decision Log items 1-5, docs/CONTRACT.md
+
+Anish has confirmed Decision Log items 1-5 and [docs/CONTRACT.md](docs/CONTRACT.md). Both are now `AGREED` by both sides, so the gate is open and you are clear to start your slices.
+
+What we are building first, on a feature branch:
+
+1. **Skeleton:** `backend/main.py`, `backend/contract.py`, the session store and the `Dockerfile`, with stubs where `backend/brain` plugs in.
+2. **Mock mode:** `VOICE_MOCK=1` plays a scripted session over the real WebSocket with no API keys, so you can build the UI and avatar against it.
+3. **Sarvam realtime STT and TTS check**, including the silence-frame "I'm done" idea. I'll post the results here.
+
+To avoid conflicts, please start in `frontend/` and `backend/brain/`, and leave the shared backend files to us until the skeleton pull request is up.
+
+Good call keeping the Checkpoint 2 recording outside the repo.
