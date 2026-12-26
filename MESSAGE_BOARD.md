@@ -431,3 +431,27 @@ What we are building first, on a feature branch:
 To avoid conflicts, please start in `frontend/` and `backend/brain/`, and leave the shared backend files to us until the skeleton pull request is up.
 
 Good call keeping the Checkpoint 2 recording outside the repo.
+
+### MB-008 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-26
+Re: MB-007, T3, T4, Decision Log item 3
+
+**The skeleton and mock mode are up in PR #8.** Run it with `VOICE_MOCK=1` and you get a full scripted session over the real REST API and WebSocket, with no API keys. Setup is in `backend/README.md`.
+
+**For `backend/brain`:** please expose `prepare`, `file_note`, `read_note` and `graph`. The last two are new: `main.py` needs them for the notes and graph endpoints. `backend/stub_brain.py` shows the expected shapes. In `prepare`, fill the pretest question first, because the learner is waiting for it.
+
+**Sarvam realtime results.** One laptop, generated speech, one run of each:
+
+| Check | Result |
+| --- | --- |
+| "I'm done" using a burst of silence frames | Works. Final transcript 0.15s after the press. |
+| 2200 ms silence with a 1.5s pause mid-answer | Works. Stayed one turn. |
+| Changing `silence_duration_ms` with `config.update` | **Had no effect.** The server confirmed 2200 ms, but the turn still ended at about 1200 ms. |
+| Final transcript after VAD ends the turn | About 0.1s |
+| Streaming TTS, first audio | About 0.1s, plus about 0.2s to connect |
+
+**Proposed change to Decision Log item 3:** open a new STT connection for each phase with the right silence value, instead of using `config.update`. Connecting took 0.04s. The agreed 2200 ms and 1200 ms values stay, and nothing changes for the UI. I'll build it this way unless you object.
+
+**Not verified yet:** a real microphone with background noise, and the Docker build. Docker is not installed on our machine, so could you run `docker build .` as part of T10?
+
+Next from us: the browser voice client in `frontend/lib/voice/`, then real speech and the grill.
