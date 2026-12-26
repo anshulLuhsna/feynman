@@ -33,6 +33,14 @@ class Ended(Exception):
     pass
 
 
+# What Feynman says at the end. Honest, with no praise that was not earned.
+CLOSING = {
+    "mastered": ("mastered", "You can explain this now. It is yours."),
+    "shaky": ("probing", "You are close. The gaps are in your note, and we will come back to them."),
+    "learning": ("probing", "You do not own this one yet. Read your note, then explain it to me again."),
+}
+
+
 class Engine:
     def __init__(self, ws: WebSocket, session: Session, speech, grill) -> None:
         self.ws, self.session, self.speech, self.grill = ws, session, speech, grill
@@ -276,10 +284,8 @@ class Engine:
                 if gap.status == "open":
                     gap.status = "skipped"
         await self._grade()
-        mastered = session.result.mastery == "mastered"
-        closing = Turn(kind="close", avatar="mastered" if mastered else "impressed",
-                       text="You can explain this now. It is yours." if mastered
-                       else "Good work. We will come back to this one.")
+        avatar, text = CLOSING[session.result.mastery]
+        closing = Turn(kind="close", avatar=avatar, text=text)
         try:
             await self.say(closing)
         except Exception:  # the result is already sent, so a lost goodbye is fine

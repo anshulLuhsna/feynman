@@ -227,3 +227,11 @@ def test_pasted_material_is_stored_but_never_returned(client):
     assert "A lock needs a key" not in client.get(f"/api/sessions/{sid}").text
     too_long = client.post("/api/sessions", json={"topic": "a", "goal": "b", "source_text": "x" * 20001})
     assert too_long.status_code == 422
+
+
+def test_closing_line_only_praises_mastery():
+    from typing import get_args
+
+    from backend.voice.engine import CLOSING
+    assert set(CLOSING) == set(get_args(contract.Result.model_fields["mastery"].annotation))
+    assert [m for m, (avatar, _) in CLOSING.items() if avatar in ("impressed", "mastered")] == ["mastered"]
