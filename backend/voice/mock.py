@@ -47,3 +47,6 @@ class MockSpeech:
             except asyncio.TimeoutError:
                 yield " ".join(words[:i]), False
         yield " ".join(words), True
+
+    async def close(self) -> None:
+        pass

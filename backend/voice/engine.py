@@ -1,14 +1,16 @@
 """Runs one voice session over the browser WebSocket. See docs/CONTRACT.md section 4.
 
-The speech provider has two methods (see mock.py for the shape):
+The speech provider is MockSpeech or SarvamSpeech:
     speak(text) -> async iterator of 24 kHz PCM chunks
     listen(phase, audio, done) -> async iterator of (text, final)
+    close()
 """
 import asyncio
 import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from contextlib import aclosing
 
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.websockets import WebSocketState
@@ -67,6 +69,7 @@ class Engine:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await self.speech.close()
 
     async def _send_stages(self) -> None:
         while True:
@@ -142,17 +145,18 @@ class Engine:
 
         async def stream() -> None:
             nonlocal sent
-            async for chunk in self.speech.speak(turn.text):
-                if not sent and self.heard_at:
-                    now = time.monotonic()
-                    await self.send(
-                        "metrics", turn=number, stt_ms=self.stt_ms,
-                        llm_first_token_ms=round((thought - self.heard_at) * 1000),
-                        tts_first_audio_ms=round((now - thought) * 1000),
-                        total_ms=self.stt_ms + round((now - self.heard_at) * 1000))
-                    self.heard_at = 0.0
-                await self.ws.send_bytes(chunk)
-                sent += len(chunk)
+            async with aclosing(self.speech.speak(turn.text)) as chunks:
+                async for chunk in chunks:
+                    if not sent and self.heard_at:
+                        now = time.monotonic()
+                        await self.send(
+                            "metrics", turn=number, stt_ms=self.stt_ms,
+                            llm_first_token_ms=round((thought - self.heard_at) * 1000),
+                            tts_first_audio_ms=round((now - thought) * 1000),
+                            total_ms=self.stt_ms + round((now - self.heard_at) * 1000))
+                        self.heard_at = 0.0
+                    await self.ws.send_bytes(chunk)
+                    sent += len(chunk)
 
         interrupted = False
         try:
@@ -177,14 +181,15 @@ class Engine:
         self.listening = True
         text, last = "", time.monotonic()
         try:
-            async for text, final in self.speech.listen(phase, self.audio, self.flags["done"]):
-                await self.send("transcript", text=text, final=final)
-                now = time.monotonic()
-                if final:
-                    self.stt_ms = round((now - last) * 1000)
-                    self.heard_at = now
-                    break
-                last = now
+            async with aclosing(self.speech.listen(phase, self.audio, self.flags["done"])) as words:
+                async for text, final in words:
+                    await self.send("transcript", text=text, final=final)
+                    now = time.monotonic()
+                    if final:
+                        self.stt_ms = round((now - last) * 1000)
+                        self.heard_at = now
+                        break
+                    last = now
         finally:
             self.listening = False
         await self.send("avatar", state="thinking")
