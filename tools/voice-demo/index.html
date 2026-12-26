@@ -47,7 +47,7 @@ $("start").onclick = async () => {
       else if (e.type === "transcript" || e.type === "speech.text") $("caption").textContent = e.text;
       if (e.type === "error") $("caption").textContent = e.message;
       $("retry").disabled = !(e.type === "error" && e.retryable);
-      if (e.type !== "transcript" || e.final) log(JSON.stringify(e).slice(0, 200));
+      if (e.type !== "transcript" || e.final) log(JSON.stringify(e).slice(0, 600));
       if (e.type === "stage") { log("Finished. Press Start to go again."); voice.close(); }
     },
   });
