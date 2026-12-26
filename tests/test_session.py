@@ -218,3 +218,11 @@ def test_review_starts_at_the_grill(client):
     sid = new(client, note_slug="dns")
     s = client.get(f"/api/sessions/{sid}").json()
     assert s["stage"] == "grill" and s["topic"] == "DNS"
+
+
+def test_pasted_material_is_stored_but_never_returned(client):
+    sid = new(client, topic="My notes", goal="Explain them", source_text="  A lock needs a key.  ")
+    assert contract.get(sid).source_text == "A lock needs a key."
+    assert "A lock needs a key" not in client.get(f"/api/sessions/{sid}").text
+    too_long = client.post("/api/sessions", json={"topic": "a", "goal": "b", "source_text": "x" * 20001})
+    assert too_long.status_code == 422

@@ -74,6 +74,7 @@ class NewSession(BaseModel):
     topic: str | None = Field(default=None, max_length=200)
     goal: str | None = Field(default=None, max_length=500)
     note_slug: str | None = Field(default=None, max_length=200)
+    source_text: str | None = Field(default=None, max_length=20000)
 
     @model_validator(mode="after")
     def one_kind(self):
@@ -114,7 +115,8 @@ async def create(body: NewSession) -> Session:
         session = Session(topic=note["frontmatter"]["title"], goal="Explain it again from memory",
                           note_slug=body.note_slug, stage="grill")
     else:
-        session = Session(topic=body.topic.strip(), goal=body.goal.strip())
+        session = Session(topic=body.topic.strip(), goal=body.goal.strip(),
+                          source_text=(body.source_text or "").strip() or None)
     contract.save(session)
     spawn(research(session))
     return session
