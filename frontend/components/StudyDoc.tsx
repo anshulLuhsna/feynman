@@ -28,7 +28,7 @@ type Doc = {
   saved?: boolean;
 };
 
-const RATES = [1, 1.25, 1.5, 0.8];
+const RATES = [0.75, 1, 1.25, 1.5, 2];
 const READ_WPM = 200;
 
 export function StudyDoc() {
@@ -142,7 +142,7 @@ function Reader({ doc }: { doc: Doc }) {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [unsaved, setUnsaved] = useState(false);
   const [current, setCurrent] = useState("");
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   const { title, blocks } = useMemo(() => {
     const all = parseMarkdown(doc.markdown);
@@ -231,9 +231,33 @@ function Reader({ doc }: { doc: Doc }) {
         </Banner>
       )}
       <ReadingTrouble read={read} />
-      <main className="mx-auto flex w-full max-w-[1180px] flex-1 flex-wrap-reverse items-start justify-center gap-14 px-8 pb-16 pt-10 max-sm:gap-8 max-sm:px-4">
+      <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-wrap items-start justify-center gap-12 px-8 pb-16 pt-10 max-[1180px]:gap-8 max-sm:px-4">
+        {sections.length > 0 && (
+          <nav aria-label="Contents" className="sticky top-6 flex min-w-0 flex-[0_0_200px] flex-col gap-1.5 max-[900px]:hidden">
+            <span className="px-3 text-[13px] font-semibold text-mute">Contents</span>
+            <ul className="m-0 list-none p-0">
+              {sections.map((s) => (
+                <li key={s.id}>
+                  <a
+                    href={`#${s.id}`}
+                    aria-current={current === s.id || undefined}
+                    className={`block rounded-lg px-3 py-2 text-[15px] no-underline ${
+                      current === s.id ? "bg-blue-tint font-semibold text-blue-deep" : "font-medium text-ink2 hover:bg-sand hover:text-ink2"
+                    }`}
+                  >
+                    {s.name}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
         <div className="flex min-w-0 flex-[999_1_560px] justify-center max-sm:flex-[999_1_280px]">
-          <article data-doc className="flex min-w-0 max-w-[680px] flex-col gap-[18px]">
+          <article
+            data-doc
+            onClick={(event) => (event.target as Element).closest('a[href="#src"]') && setOpen(true)}
+            className="flex min-w-0 max-w-[680px] flex-col gap-[18px]"
+          >
             <div className="flex flex-wrap gap-2">
               <Badge tone="blue" icon="book">Study doc</Badge>
               <Badge icon="sound">{minutes(words / READ_WPM)} min read · {minutes(read.total / 60)} min listen</Badge>
@@ -261,14 +285,14 @@ function Reader({ doc }: { doc: Doc }) {
                 >
                   <Icon name="book" />
                   Sources · {doc.sources.length}
-                  <Icon name={open ? "up" : "down"} />
+                  <Icon name="up" className={`transition-transform duration-150 ${open ? "" : "rotate-180"}`} />
                 </button>
                 {open && <Sources list={doc.sources} />}
               </div>
             )}
           </article>
         </div>
-        <aside className="sticky bottom-6 flex min-w-0 max-w-[300px] flex-[1_1_260px] flex-col gap-5 max-[960px]:static max-[960px]:max-w-[680px]">
+        <aside className="sticky top-6 flex min-w-0 max-w-[300px] flex-[1_1_260px] flex-col gap-5 max-[1180px]:static max-[1180px]:-order-1 max-[1180px]:max-w-none max-[1180px]:basis-full">
           <div className={`${CARD} flex flex-col gap-3.5 p-[18px]`}>
             <span className="text-[13px] font-semibold text-mute">Listen to this doc</span>
             <div className="flex items-center gap-3">
@@ -288,34 +312,27 @@ function Reader({ doc }: { doc: Doc }) {
                 </div>
               </div>
             </div>
+            <div role="group" aria-label="Playback speed" className="flex gap-1 rounded-full bg-sand p-[3px]">
+              {RATES.map((rate) => {
+                const on = rate === read.rate;
+                return (
+                  <button
+                    key={rate}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => read.changeRate(rate)}
+                    className={`h-[30px] flex-1 whitespace-nowrap rounded-full border-0 p-0 text-[12px] ${on ? "bg-card font-bold text-blue-deep shadow-[0_1px_2px_rgb(26_20_10/0.12)]" : "bg-transparent font-medium text-ink2 hover:text-ink"}`}
+                  >
+                    {Number.isInteger(rate) ? rate.toFixed(1) : rate}×
+                  </button>
+                );
+              })}
+            </div>
             <div className="flex flex-wrap gap-2">
-              <Badge label={`Speed ${read.rate}. Change it`} onClick={() => read.changeRate(RATES[(RATES.indexOf(read.rate) + 1) % RATES.length])}>
-                {Number.isInteger(read.rate) ? read.rate.toFixed(1) : read.rate}×
-              </Badge>
               <Badge tone="blue" icon="check">Highlights as it reads</Badge>
             </div>
             {inPlace(read.error) && <Alert>{inPlace(read.error)}</Alert>}
           </div>
-          {sections.length > 0 && (
-            <nav aria-label="Contents" className="flex flex-col gap-1.5 max-[960px]:hidden">
-              <span className="px-3 text-[13px] font-semibold text-mute">Contents</span>
-              <ul className="m-0 list-none p-0">
-                {sections.map((s) => (
-                  <li key={s.id}>
-                    <a
-                      href={`#${s.id}`}
-                      aria-current={current === s.id || undefined}
-                      className={`block rounded-lg px-3 py-2 text-[15px] no-underline ${
-                        current === s.id ? "bg-blue-tint font-semibold text-blue-deep" : "font-medium text-ink2 hover:bg-sand hover:text-ink2"
-                      }`}
-                    >
-                      {s.name}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </nav>
-          )}
           {!done && (
             <div className={`${CARD} flex flex-col gap-3 p-[18px]`}>
               <span className="text-[15px] leading-[1.5] text-ink2">When you’re ready, Feynman will ask you to explain it back.</span>

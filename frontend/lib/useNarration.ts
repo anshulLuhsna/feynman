@@ -9,10 +9,10 @@ const WORDS_PER_SECOND = 2.6; // only until the real length is known
 const guess = (text: string) => Math.max(1, text.split(/\s+/).length / WORDS_PER_SECOND);
 
 /**
- * Reads a list of passages aloud, one after the other. Shared by the study doc, notes and visuals.
+ * Reads a list of passages aloud, one after the other. Shared by the study doc and notes.
  * `index` is the passage being read, and `time` and `total` run over all of them.
  */
-export function useNarration(passages: string[], voice: Voice, onDone?: () => void) {
+export function useNarration(passages: string[], voice: Voice) {
   const key = passages.join("\u0000");
   const list = useMemo(() => passages, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const [lengths, setLengths] = useState<Record<number, number>>({});
@@ -25,8 +25,8 @@ export function useNarration(passages: string[], voice: Voice, onDone?: () => vo
   const audio = useRef<HTMLAudioElement | null>(null);
   const clips = useRef(new Map<number, Promise<string>>());
   const run = useRef(0); // a newer play() or stop() makes older ones give up
-  const live = useRef({ rate, onDone });
-  live.current = { rate, onDone };
+  const live = useRef(rate);
+  live.current = rate;
 
   const clip = useCallback((i: number) => {
     let found = clips.current.get(i);
@@ -67,13 +67,12 @@ export function useNarration(passages: string[], voice: Voice, onDone?: () => vo
           player.ontimeupdate = () => mine === run.current && setAt(player.currentTime);
           player.onended = () => resolve();
           player.onerror = () => reject(new Error("The sound could not be played."));
-          player.playbackRate = live.current.rate;
-          player.play().then(() => (player.playbackRate = live.current.rate), reject);
+          player.playbackRate = live.current;
+          player.play().then(() => (player.playbackRate = live.current), reject);
         });
         if (mine !== run.current) return;
       }
       setPlaying(false);
-      live.current.onDone?.();
     } catch (problem) {
       if (mine !== run.current) return;
       setPlaying(false);
@@ -101,7 +100,7 @@ export function useNarration(passages: string[], voice: Voice, onDone?: () => vo
   const time = Math.min(total, (starts[index] ?? 0) + at);
 
   return {
-    index, playing, started, rate, error, forget: () => setError(null), time, total, starts, play, stop: halt,
+    index, playing, started, rate, error, forget: () => setError(null), time, total, play, stop: halt,
     toggle: () => {
       if (playing) halt();
       else if (time >= total - 0.3) void play(0);

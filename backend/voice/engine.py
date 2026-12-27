@@ -27,7 +27,6 @@ OUT_BYTES_PER_SECOND = 24000 * 2
 MAX_FRAME = 16000  # 500 ms of 16 kHz PCM, the most Sarvam accepts
 MAX_TYPED = 4000
 THINK_SECONDS = 45  # the longest a learner waits for a reply before we say so
-VISUAL_SECONDS = 120  # the longest we wait for the visual to finish
 STAGE_FOR = {"pretest": "pretest", "recall": "grill", "repair": "repair"}
 PHASE_FOR = {stage: phase for phase, stage in STAGE_FOR.items()}
 
@@ -75,10 +74,10 @@ class Engine:
         self.audio: asyncio.Queue[bytes] = asyncio.Queue(maxsize=100)
         self.starts: asyncio.Queue[str] = asyncio.Queue()
         self.stages: asyncio.Queue[str] = asyncio.Queue()
-        self.flags = {n: asyncio.Event() for n in ("done", "interrupt", "played", "retry", "skip", "end", "seen")}
+        self.flags = {n: asyncio.Event() for n in ("done", "interrupt", "played", "retry", "skip", "end")}
         self.typed: asyncio.Queue[dict] = asyncio.Queue()
         self.picked: list[int] | None = None  # options tapped on a question card
-        self.mic_on = True  # the browser turns this off to type, or to play a doc or a visual
+        self.mic_on = True  # the browser turns this off to type, or to play a line again
         self.mic_changed = asyncio.Event()
         self.heard_at = 0.0  # when the learner's words were final
 
@@ -167,8 +166,6 @@ class Engine:
                     self.flags["interrupt" if kind == "interrupt" else "played"].set()
             elif kind == "answer":
                 self._take_answer(event)
-            elif kind == "visual.done":
-                self.flags["seen"].set()
             elif kind == "mic":
                 self.mic_on = bool(event.get("on"))
                 self.mic_changed.set()
@@ -567,15 +564,6 @@ class Engine:
         await self.send("progress", **scoring.progress(session))
         await self._goodbye(Turn(text=f"{headline}. {feedback}", kind="praise" if value == 1 else "probe",
                                  avatar="impressed" if value == 1 else "probing"))
-        if value < 1 and session.visual and not session.visual_shown:
-            session.visual_shown = True
-            self.flags["seen"].clear()
-            await self.send("visual")
-            # The browser narrates it, and the next question waits until that is over.
-            try:
-                await asyncio.wait_for(self.flags["seen"].wait(), VISUAL_SECONDS)
-            except asyncio.TimeoutError:
-                pass
 
     async def _goodbye(self, turn: Turn) -> None:
         """Say something that needs no answer. If the voice fails, the caption is enough."""

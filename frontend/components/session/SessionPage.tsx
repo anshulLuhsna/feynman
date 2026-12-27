@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
-import { Alert, Avatar, Badge, Button, ButtonLink, CARD, Icon, Notice, Page, TopBar, type IconName, type Mood, type Tone } from "@/components/ui";
+import { Alert, Avatar, Badge, Button, ButtonLink, CARD, Icon, IconButton, Notice, Page, TopBar, type IconName, type Mood, type Tone } from "@/components/ui";
 import { Spot } from "@/components/ui/Art";
 import { Banner, Choice, RateLimit, SlowToast, Toast, Trouble } from "@/components/ui/Trouble";
 import { skipGap } from "@/lib/api";
@@ -14,10 +14,9 @@ import { useSettings } from "@/lib/useSettings";
 import { Chat, SystemNote } from "./Chat";
 import { Dock } from "./Dock";
 import { Results } from "./Results";
-import { Understanding } from "./Score";
+import { TestProgress } from "./Score";
 import type { Mark } from "./state";
 import { useVoiceSession, type VoiceSession } from "./useVoiceSession";
-import { VisualPanel } from "./VisualPanel";
 
 export function SessionPage() {
   return (
@@ -162,6 +161,7 @@ function Probe({ voice, session, settings, end }: ScreenProps) {
   const { stage, messages } = state;
   const box = useRef<HTMLDivElement>(null);
   const last = messages.at(-1);
+  const [open, setOpen] = useState(() => window.innerWidth > 1000); // on a small screen it covers the conversation
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight });
   }, [messages.length, last && "text" in last ? last.text : "", state.error]);
@@ -198,8 +198,8 @@ function Probe({ voice, session, settings, end }: ScreenProps) {
   return (
     <Page fixed>
       <Top voice={voice} context={`${session.topic} · ${ready ? "Study doc" : stage === "research" ? "Researching" : "Getting to know you"}`} />
-      <main className="mx-auto my-0 flex min-h-0 w-full max-w-[1280px] flex-1 flex-wrap items-stretch gap-8 overflow-y-auto px-8 pb-6 max-[1000px]:content-start max-sm:px-4">
-        <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-[999_1_560px] flex-col gap-[22px] max-sm:flex-[999_1_280px]">
+      <main className="mx-auto my-0 relative flex min-h-0 w-full max-w-[1280px] flex-1 items-stretch gap-8 px-8 pb-5 max-sm:px-4 max-sm:pb-3">
+        <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-1 flex-col gap-[22px] max-sm:gap-3">
           <div className="flex items-center gap-6 pb-2 pt-7 max-sm:gap-4 max-sm:pt-4">
             <Avatar mood={mood} size={96} />
             <div className="flex min-w-0 flex-col gap-1.5">
@@ -211,34 +211,55 @@ function Probe({ voice, session, settings, end }: ScreenProps) {
                 </div>
               )}
             </div>
+            {!open && (
+              <button
+                type="button"
+                aria-label="Show progress"
+                onClick={() => setOpen(true)}
+                className="ml-auto inline-flex h-10 flex-none items-center gap-2 self-start whitespace-nowrap rounded-full border border-edge bg-card px-4 text-[15px] font-semibold text-ink hover:bg-sand max-sm:px-2.5"
+              >
+                <Icon name="panelOpen" size={18} />
+                <span className="max-sm:hidden">Show progress</span>
+              </button>
+            )}
           </div>
-          <div ref={box} aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-[22px] overflow-y-auto border-t border-line pr-2 pt-6 max-[1000px]:min-h-[320px]">
+          <div ref={box} aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-[22px] overflow-y-auto border-t border-line pr-2 pt-6">
             <Chat messages={messages} voice={voice} captions={settings.captions} mark={mark} />
             <Problem voice={voice} />
           </div>
+          <Dock voice={voice} onEnd={end} above={<Toasts voice={voice} session={session} />} />
         </section>
-        <div className="min-h-0 min-w-0 max-w-[380px] flex-[1_1_320px] overflow-y-auto pt-7 max-[1000px]:max-w-none">
-          <StartCard session={session} point={state.point} stage={stage} />
-        </div>
+        {open && (
+          <aside aria-label="Your progress" className="flex min-h-0 min-w-0 flex-[0_0_340px] flex-col overflow-y-auto pt-7 max-[1000px]:absolute max-[1000px]:inset-0 max-[1000px]:z-20 max-[1000px]:bg-bg max-[1000px]:px-8 max-[1000px]:pb-5 max-sm:px-4 max-sm:pt-4">
+            <StartCard session={session} point={state.point} stage={stage} onHide={() => setOpen(false)} />
+          </aside>
+        )}
       </main>
-      <Dock voice={voice} topic={session.topic} since={session.created_at} onEnd={end} above={<Toasts voice={voice} session={session} />} />
     </Page>
   );
 }
 
 const MATERIAL: Record<Material["kind"], IconName> = { pdf: "file", text: "file", image: "image", link: "globe" };
 
-function StartCard({ session, point, stage }: { session: Session; point: StartingPoint | null; stage: Session["stage"] }) {
+function StartCard({ session, point, stage, onHide }: {
+  session: Session;
+  point: StartingPoint | null;
+  stage: Session["stage"];
+  onHide: () => void;
+}) {
   const groups: [string, Tone, string, string[]][] = [
     ["Solid", "green", "bg-green", point?.solid ?? []],
     ["Fuzzy", "amber", "bg-amber", point?.fuzzy ?? []],
     ["Not yet heard", "sand", "bg-edge", point?.unheard ?? []],
   ];
   return (
-    <div className={`${CARD} flex flex-col gap-5 p-[22px]`}>
-      <div className="flex flex-col gap-0.5">
-        <span className="text-[13px] font-semibold text-mute">Your starting point</span>
-        <span className="text-[17px] font-bold">{session.topic}</span>
+    <div className={`${CARD} flex flex-[1_0_auto] flex-col gap-5 p-[22px]`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-[13px] font-semibold text-mute">Your starting point</span>
+          <span className="break-words text-[17px] font-bold">{session.topic}</span>
+        </div>
+        <IconButton icon="panelClose" glyph={18} label="Hide progress" size="h-9 w-9 flex-none !rounded-[10px]" onClick={onHide} />
       </div>
       {groups.map(([name, tone, dot, items]) => items.length > 0 && (
         <div key={name} className="flex flex-col items-stretch gap-2.5">
@@ -280,7 +301,7 @@ function Test({ voice, session, settings, still, end }: ScreenProps) {
   const [checked, setChecked] = useState(false);
   const graded = messages.filter((m) => m.role === "card" && m.graded).length;
   useEffect(() => {
-    // Skip the first paint, so that the score is what you see first.
+    // Skip the first paint, so that the progress is what you see first.
     if (!checked) return setChecked(true);
     bottom.current?.scrollIntoView({ block: "end", behavior: still ? "auto" : "smooth" });
   }, [messages.length, graded, state.error]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -293,30 +314,21 @@ function Test({ voice, session, settings, still, end }: ScreenProps) {
     if (at === "repair") return <SystemNote icon="flag"><span>Closing the gaps</span></SystemNote>;
     return null;
   };
-  const closePanel = () => {
-    voice.dispatch({ type: "panel", open: false });
-    voice.visualDone();
-  };
 
   return (
     <Page>
       <Top voice={voice} context={`${session.topic} · ${stage === "repair" ? "Closing gaps" : "Test"}`} />
-      <main className="mx-auto my-0 flex w-full max-w-[1280px] flex-1 flex-wrap items-start gap-8 px-8 pb-8 pt-6 max-sm:px-4">
-        <section aria-label="Test conversation" className="flex min-w-0 flex-[999_1_560px] flex-col gap-[22px] max-sm:flex-[999_1_280px]">
-          {progress && <Understanding progress={progress} />}
+      <main className="mx-auto my-0 w-full max-w-[880px] flex-1 px-8 pb-8 pt-6 max-sm:px-4">
+        <section aria-label="Test conversation" className="flex min-w-0 flex-col gap-[22px]">
+          {progress && <TestProgress progress={progress} />}
           <div aria-live="polite" className="flex flex-col gap-[22px]">
             <Chat messages={shown} voice={voice} captions={settings.captions} plain mark={mark} />
             <Problem voice={voice} />
           </div>
           <div ref={bottom} className="-mt-[22px] scroll-mb-[260px]" />
         </section>
-        {state.visual && session.visual && (
-          <div className="sticky top-6 flex min-w-0 max-w-[400px] flex-[1_1_340px] flex-col gap-4 max-[1000px]:static max-[1000px]:-order-1 max-[1000px]:max-w-none">
-            <VisualPanel visual={session.visual} voice={session.settings.voice} still={still} onPlaying={voice.hold} onDone={voice.visualDone} onClose={closePanel} />
-          </div>
-        )}
       </main>
-      <Dock voice={voice} topic={session.topic} since={session.created_at} onEnd={end} sticky above={<Toasts voice={voice} session={session} />} />
+      <Dock voice={voice} onEnd={end} bar above={<Toasts voice={voice} session={session} />} />
     </Page>
   );
 }

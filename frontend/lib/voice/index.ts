@@ -321,11 +321,6 @@ export class VoiceClient {
     this.send({ type: "answer", ...answer });
   }
 
-  /** The visual has finished, or was closed. The next question waits for this. */
-  visualDone(): void {
-    this.send({ type: "visual.done" });
-  }
-
   /** What Feynman said in a turn, as a WAV file. Null if this page did not hear it. */
   recording(turn: number): Blob | null {
     const chunks = this.recordings.get(turn);

@@ -191,7 +191,6 @@ After any other code, reconnect with a growing delay.
 | `end` | | End the grill early and grade what we have. In the repair, skip the gaps that are left. |
 | `answer` | `text` or `choices` | A typed answer, or the options tapped on a card |
 | `mic` | `on` | The learner opened or closed the mic |
-| `visual.done` | | The visual finished or was closed. The server waits for this, for at most 120 s. |
 
 ### Server → browser
 
@@ -204,7 +203,6 @@ After any other code, reconnect with a growing delay.
 | `progress` | the score, `n`, `of`, `answered` | The live score in the test |
 | `question` | `question`, `n`, `of` | A card. The right answer is not in it. |
 | `graded` | `id`, `chosen`, `correct`, `ok`, `headline`, `feedback` | The card was answered |
-| `visual` | | Play the session's visual. Sent once, after the first miss. |
 | `mic` | `on: false` | Nobody spoke for a long time, so the mic closes |
 | `speech.start` | `turn`, `kind` | Feynman starts speaking. `kind`: `question`, `probe`, `skeptical`, `praise`, `close`, `go_on`. `go_on` is a nudge in the middle of an answer: the same answer continues after it. |
 | `speech.text` | `turn`, `text` | Caption for the next part of the speech |

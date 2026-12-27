@@ -118,7 +118,7 @@ def test_two_servers_writing_at_once_both_count(store, monkeypatch):
             await contract.sync(session.id)
         with there:
             copy = await contract.sync(session.id)
-            copy.visual_shown = True
+            copy.dropped = 2
             plain = cloud.put
 
             async def slow(key, value):
@@ -133,10 +133,10 @@ def test_two_servers_writing_at_once_both_count(store, monkeypatch):
             monkeypatch.setattr(contract, "_locks", defaultdict(NoLock))
             await contract.sync(session.id)
             await contract.sync(session.id)
-            assert copy.voice == 5.0 and copy.stage == "research" and copy.visual_shown
+            assert copy.voice == 5.0 and copy.stage == "research" and copy.dropped == 2
         with here:
             await contract.sync(session.id)
-            assert session.voice == 5.0 and session.visual_shown
+            assert session.voice == 5.0 and session.dropped == 2
 
     asyncio.run(scenario())
 

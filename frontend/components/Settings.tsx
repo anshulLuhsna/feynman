@@ -140,9 +140,9 @@ export function Settings() {
             </div>
           </Section>
 
-          <Section id="visuals" title="Visuals" about="Short animations that play in the side panel, in time with the voice.">
+          <Section id="visuals" title="Visuals" about="Short animations in your study docs and notes.">
             <div className={`${CARD} px-[22px] py-1.5 [&>*:first-child]:border-t-0`}>
-              <Row title="Show visual explanations" about="Off means voice and text only." on={settings.visuals} onChange={(visuals) => change({ visuals })} />
+              <Row title="Show visual explanations" about="Off means text only." on={settings.visuals} onChange={(visuals) => change({ visuals })} />
               <Row title="Follow my system’s reduce-motion setting" about="Shows the final frame of each visual instead of playing it." on={settings.followMotion} onChange={(followMotion) => change({ followMotion })} />
             </div>
           </Section>

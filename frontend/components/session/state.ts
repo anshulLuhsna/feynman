@@ -21,7 +21,6 @@ export type State = {
   result: Result | null;
   error: Trouble | null;
   voiceDown: boolean; // his voice or his hearing failed, until he speaks again
-  visual: boolean; // the side panel is open
   gap: Gap | null;
   next: { terms: string[]; toUnpack: number; goalClear: boolean }; // waits for Feynman's next line
   goalShown: boolean;
@@ -35,7 +34,7 @@ const NOTHING = { terms: [], toUnpack: 0, goalClear: false };
 
 export const EMPTY: State = {
   stage: "pretest", messages: [], avatar: "idle", point: null, progress: null, result: null,
-  error: null, voiceDown: false, visual: false, gap: null, next: NOTHING, goalShown: false, key: 1,
+  error: null, voiceDown: false, gap: null, next: NOTHING, goalShown: false, key: 1,
 };
 
 export type Action =
@@ -43,8 +42,7 @@ export type Action =
   | { type: "session"; session: Session }
   | { type: "fail"; problem: Problem; from?: Trouble["from"] }
   | { type: "clear" }
-  | { type: "quiet" } // the mic was closed in the middle of an answer
-  | { type: "panel"; open: boolean };
+  | { type: "quiet" }; // the mic was closed in the middle of an answer
 
 function enter(state: State, stage: Stage): State {
   if (!after(stage, state.stage)) return state; // a poll can arrive late
@@ -173,10 +171,6 @@ export function reduce(state: State, event: Action): State {
       return { ...state, gap: event.gap };
     case "result":
       return { ...state, result: event.result };
-    case "visual":
-      return { ...state, visual: true };
-    case "panel":
-      return { ...state, visual: event.open };
     case "error":
       return {
         ...state,

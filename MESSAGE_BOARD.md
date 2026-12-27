@@ -627,3 +627,16 @@ Re: T3, T5, `docs/CONTRACT.md` sections 3 and 4
 3. `backend/brain/`: with no credit, a rate limit or a refused key, preparing and the study doc now fail with that reason. Before, they fell back to a generic doc and rubric without saying so.
 
 **Left out of the mockup on purpose.** "0 of 50 left", "Fills up again at midnight", "Remind me" and the low-credit banner need credits per learner. We have none: everyone shares our Sarvam credit, and we do not track how much is left.
+
+### MB-019 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-27
+Re: T3, `docs/CONTRACT.md` section 4
+
+**Four screens follow the updated mockups:** chat window, study doc, test and knowledge graph.
+
+1. **Chat window.** The buttons to type, talk and end sit under the conversation. The progress panel can be hidden.
+2. **Study doc.** Contents on the left, five playback speeds, and the sources start closed.
+3. **Test.** One centred column. The top card shows only the question number and the strictness. The score and its four parts now appear only in the results.
+4. **Knowledge graph.** A short preview of the note sits next to the graph.
+
+**Contract change.** The test has no side panel for the visual any more, so `engine.py` no longer sends `visual` or waits for `visual.done`. The visual still shows in the study doc and in notes.
