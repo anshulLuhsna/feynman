@@ -7,7 +7,21 @@ import { GraphView } from "@/components/GraphView";
 import { Markdown } from "@/components/Markdown";
 import { apiBase, createSession, fileSession, getGraph, getNote, getSession, hideBrief, skipGap } from "@/lib/api";
 import type { AvatarState, Gap, GraphPayload, Note, Phase, Result, Session, Stage } from "@/lib/contract";
+import { HttpVoiceClient } from "@/lib/httpVoice";
+import { isVercelApp } from "@/lib/mode";
+import { downloadNote, type StoredNote } from "@/lib/vaultStore";
 import { MicError, VoiceClient, type ServerEvent, type StartPhase } from "@/lib/voice";
+
+type VoiceHandle = {
+  open: () => Promise<void>;
+  start: (phase: StartPhase) => void;
+  done: () => void;
+  interrupt: () => void;
+  retry: () => void;
+  skip: () => void;
+  end: () => void;
+  close: () => void;
+};
 
 type Line = { role: "learner" | "feynman"; text: string };
 
@@ -45,7 +59,7 @@ export function SessionApp() {
   const [micLevel, setMicLevel] = useState(0);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const voiceRef = useRef<VoiceClient | null>(null);
+  const voiceRef = useRef<VoiceHandle | null>(null);
   const sessionIdRef = useRef("");
   const started = useRef("");
 
@@ -85,9 +99,16 @@ export function SessionApp() {
   useEffect(() => {
     if (stage !== "gap") return;
     setCountdown(10);
-    const timer = setInterval(() => setCountdown((value) => Math.max(0, value - 1)), 1000);
+    const timer = setInterval(() => {
+      setCountdown((value) => {
+        if (value <= 1 && isVercelApp() && session) {
+          void skipGap(session.id).then(setSession).catch((err: Error) => setError(err.message));
+        }
+        return Math.max(0, value - 1);
+      });
+    }, 1000);
     return () => clearInterval(timer);
-  }, [stage]);
+  }, [session, stage]);
 
   useEffect(() => {
     if (stage !== "repair" && stage !== "filed") return;
@@ -158,16 +179,27 @@ export function SessionApp() {
 
   async function attachVoice(sessionId: string) {
     voiceRef.current?.close();
-    const voice = new VoiceClient({
-      sessionId,
-      baseUrl: apiBase() || undefined,
-      onEvent: onVoiceEvent,
-      onSpeaking: setSpeaking,
-      onLevel: (level) => setMicLevel(level),
-      onStatus: (status) => {
-        if (status === "closed") setVoiceOpen(false);
-      },
-    });
+    const voice: VoiceHandle = isVercelApp()
+      ? new HttpVoiceClient({
+          sessionId,
+          onEvent: onVoiceEvent,
+          onSpeaking: setSpeaking,
+          onLevel: (level) => setMicLevel(level),
+          onStatus: (status) => {
+            if (status === "closed") setVoiceOpen(false);
+          },
+          onSession: setSession,
+        })
+      : new VoiceClient({
+          sessionId,
+          baseUrl: apiBase() || undefined,
+          onEvent: onVoiceEvent,
+          onSpeaking: setSpeaking,
+          onLevel: (level) => setMicLevel(level),
+          onStatus: (status) => {
+            if (status === "closed") setVoiceOpen(false);
+          },
+        });
     voiceRef.current = voice;
     await voice.open();
     setVoiceOpen(true);
@@ -450,6 +482,11 @@ export function SessionApp() {
                       <Markdown text={note.markdown} onWikiLink={(slug) => void openNote(slug)} />
                     </div>
                   </article>
+                )}
+                {note && isVercelApp() && (
+                  <button onClick={() => downloadNote(note as StoredNote)} className="btn-ghost">
+                    Download note
+                  </button>
                 )}
                 {note && note.slug !== session.note_slug && (
                   <button onClick={() => void reinterview(note.slug)} className="btn-ghost">

@@ -43,6 +43,17 @@ Full product rules live in [SPEC.md](SPEC.md). System design and hosting live in
 
 Copy [`.env.example`](.env.example) to `.env` when implementation starts. Never commit secrets.
 
+## Deploy on Vercel
+
+The repo can be imported into Vercel as-is. Local and Docker still use the static Next export plus FastAPI WebSocket path.
+
+1. Import `anshulLuhsna/feynman` in Vercel.
+2. Set `SARVAM_API_KEY`. `EXA_API_KEY` is optional; without it Feynman still writes a brief from fallback knowledge.
+3. Optionally set `SESSION_SECRET` so session tokens stay valid if the Sarvam key is rotated.
+4. Deploy. The Vercel build uses Next.js serverless routes under `/api`, browser voice activity detection, Sarvam REST STT, `sarvam-105b-conversations`, and Sarvam REST TTS (`bulbul:v3`, speaker `ratan`).
+
+Vercel notes are stored in the browser and can be downloaded as Markdown. They are not written to a server disk, because serverless filesystems do not persist.
+
 ## Collaboration kit
 
 This repo currently holds the starter kit only. Application code waits until both sides lock scope on the message board.
