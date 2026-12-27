@@ -5,21 +5,26 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        ink: "#14110e",
-        board: "#1c1814",
-        chalk: "#f3ead7",
-        dust: "#cbbfa8",
-        amber: "#e2b657",
-        clay: "#c4622d",
-        moss: "#8aa37a",
-        rust: "#b5523a",
+        paper: "#FAF9F5",
+        stone: "#F3F1EA",
+        card: "#FFFFFF",
+        line: "#E6E2D8",
+        ink: "#1F1E1D",
+        mute: "#6E6A63",
+        clay: "#D97757",
+        "clay-deep": "#9A4E38",
+        sage: "#6F7F62",
+        sand: "#C4A574",
       },
       fontFamily: {
-        display: ["Fraunces", "Georgia", "serif"],
-        sans: ["Figtree", "ui-sans-serif", "system-ui", "sans-serif"],
+        display: ["Newsreader", "Georgia", "serif"],
+        sans: ['"Source Sans 3"', "ui-sans-serif", "system-ui", "sans-serif"],
       },
       boxShadow: {
-        chalk: "0 0 0 1px rgba(226,182,87,0.18), 0 24px 60px rgba(0,0,0,0.35)",
+        paper: "0 1px 0 rgba(31, 30, 29, 0.03), 0 18px 40px rgba(31, 30, 29, 0.04)",
+      },
+      maxWidth: {
+        measure: "42rem",
       },
     },
   },
