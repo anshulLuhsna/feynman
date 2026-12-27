@@ -112,6 +112,7 @@ class Brief(BaseModel):
     markdown: str | None = None
     sources: list[Source] = []
     cached: bool = False
+    search_failed: bool = False  # the web search broke, so the doc does without it
 
 
 class Claim(BaseModel):
@@ -172,6 +173,7 @@ class ErrorInfo(BaseModel):
     code: str
     message: str
     retryable: bool = False
+    retry_after: float | None = None  # seconds, when the service asked us to slow down
 
 
 class Turn(BaseModel):

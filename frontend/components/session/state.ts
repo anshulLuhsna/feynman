@@ -1,6 +1,6 @@
 // What the session screen knows, built from the voice events. No React in here.
 
-import type { AvatarState, Gap, Graded, Line, Progress, Question, Result, Session, Stage, StartingPoint } from "@/lib/contract";
+import type { AvatarState, Gap, Graded, Line, Problem, Progress, Question, Result, Session, Stage, StartingPoint } from "@/lib/contract";
 import type { ServerEvent } from "@/lib/voice";
 
 const ORDER: Stage[] = ["pretest", "research", "brief", "gap", "grill", "repair", "filed"];
@@ -19,7 +19,8 @@ export type State = {
   point: StartingPoint | null;
   progress: Progress | null;
   result: Result | null;
-  error: { message: string; retryable: boolean } | null;
+  error: Trouble | null;
+  voiceDown: boolean; // his voice or his hearing failed, until he speaks again
   visual: boolean; // the side panel is open
   gap: Gap | null;
   next: { terms: string[]; toUnpack: number; goalClear: boolean }; // waits for Feynman's next line
@@ -27,17 +28,20 @@ export type State = {
   key: number;
 };
 
+/** `from` says who can try again: the voice server, the research, or this page. "late" is a reply that never came. */
+export type Trouble = Problem & { from: "voice" | "session" | "page" | "late" };
+
 const NOTHING = { terms: [], toUnpack: 0, goalClear: false };
 
 export const EMPTY: State = {
   stage: "pretest", messages: [], avatar: "idle", point: null, progress: null, result: null,
-  error: null, visual: false, gap: null, next: NOTHING, goalShown: false, key: 1,
+  error: null, voiceDown: false, visual: false, gap: null, next: NOTHING, goalShown: false, key: 1,
 };
 
 export type Action =
   | ServerEvent
   | { type: "session"; session: Session }
-  | { type: "fail"; message: string; retryable?: boolean }
+  | { type: "fail"; problem: Problem; from?: Trouble["from"] }
   | { type: "clear" }
   | { type: "quiet" } // the mic was closed in the middle of an answer
   | { type: "panel"; open: boolean };
@@ -86,17 +90,21 @@ export function reduce(state: State, event: Action): State {
       let next = enter(state, session.stage);
       if (session.starting_point && !next.point) next = { ...next, point: session.starting_point };
       if (session.result && !next.result) next = { ...next, result: session.result };
-      if (session.error) next = { ...next, error: { message: session.error.message, retryable: false } };
+      // Every poll brings an equal copy. Keep the old one, so that a dismissed problem stays dismissed.
+      if (session.error?.code !== (state.error?.from === "session" ? state.error.code : undefined)) {
+        if (session.error) next = { ...next, error: { ...session.error, from: "session" } };
+        else if (state.error?.from === "session") next = { ...next, error: null };
+      }
       return next;
     }
     case "ready":
-      return restore(enter({ ...state, error: null }, event.stage), event.lines);
+      return restore(enter({ ...state, error: null, voiceDown: false }, event.stage), event.lines);
     case "stage":
       return enter(state, event.stage);
     case "avatar":
       return { ...state, avatar: event.state };
     case "speech.start":
-      return { ...state, error: null };
+      return state.error?.from === "session" ? state : { ...state, error: null };
     case "speech.text": {
       const card = state.messages.findLast((m) => m.role === "card");
       // The card already shows its question and the feedback, so do not repeat them as a message.
@@ -112,8 +120,13 @@ export function reduce(state: State, event: Action): State {
       };
     }
     case "speech.end":
-      return { ...state, messages: patch(state.messages, "feynman", (m) => ({ ...m, seconds: event.seconds }), (m) => m.turn === event.turn) };
+      return {
+        ...state,
+        voiceDown: state.voiceDown && !event.seconds,
+        messages: patch(state.messages, "feynman", (m) => ({ ...m, seconds: event.seconds }), (m) => m.turn === event.turn),
+      };
     case "transcript": {
+      if (state.error?.from === "voice") state = { ...state, error: null }; // a typed answer went through
       const last = state.messages.at(-1);
       // "resumed": they went on after we thought they were done, so the same message grows.
       const open = last?.role === "learner" && (!last.final || event.resumed) ? last : null;
@@ -165,9 +178,13 @@ export function reduce(state: State, event: Action): State {
     case "panel":
       return { ...state, visual: event.open };
     case "error":
-      return { ...state, error: { message: event.message, retryable: event.retryable } };
+      return {
+        ...state,
+        voiceDown: state.voiceDown || event.code === "voice_failed",
+        error: { code: event.code, message: event.message, retryable: event.retryable, retry_after: event.retry_after, from: "voice" },
+      };
     case "fail":
-      return { ...state, error: { message: event.message, retryable: !!event.retryable } };
+      return { ...state, error: { ...event.problem, from: event.from ?? "page" } };
     case "clear":
       return { ...state, error: null };
     case "quiet":

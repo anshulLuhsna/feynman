@@ -61,7 +61,7 @@ export function VisualPanel({ visual: latest, voice, still, onPlaying, onDone, o
         <Badge>Scene {read.index + 1} of {visual.scenes.length}</Badge>
         <Badge icon="replay" onClick={() => read.play(0)}>Replays with the voice</Badge>
       </div>
-      {read.error && <Alert>{read.error}</Alert>}
+      {read.error && <Alert>{read.error.message}</Alert>}
     </aside>
   );
 }

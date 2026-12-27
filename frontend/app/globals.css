@@ -35,6 +35,7 @@
   --stop: #9f0000;
   --stop-icon: #ad0000;
   --info: #154566;
+  --info-edge: #1d5c8a;
   --info-tint: #e4eff7;
 }
 
@@ -70,6 +71,7 @@
   --stop: #f07a72;
   --stop-icon: #f07a72;
   --info: #9fcdee;
+  --info-edge: #8cc3ea;
   --info-tint: #152838;
 }
 
@@ -86,6 +88,7 @@ body { margin: 0; line-height: 1.6; }
   ::selection { background: var(--blue-tint); }
 }
 
+@keyframes fy-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(250%); } }
 @keyframes fy-ring { 0% { transform: scale(0.96); opacity: 0.5; } 100% { transform: scale(1.4); opacity: 0; } }
 @keyframes fy-bar { 0%, 100% { transform: scaleY(0.4); } 50% { transform: scaleY(1); } }
 @keyframes fy-think { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }

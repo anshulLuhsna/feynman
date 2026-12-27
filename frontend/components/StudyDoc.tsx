@@ -3,11 +3,13 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, ButtonLink, CARD, Icon, Logo, Notice, Page, ThemeToggle } from "@/components/ui";
+import { Banner, Choice, Connection, inPlace, ReadingTrouble, Trouble } from "@/components/ui/Trouble";
+import { problemOf, type Problem } from "@/lib/problem";
 import { Spot } from "@/components/ui/Art";
 import { Figure } from "@/components/ui/Picture";
 import { Prose } from "@/components/ui/Prose";
 import { Seek } from "@/components/ui/Seek";
-import { getNote, getSession, hideBrief, saveDoc } from "@/lib/api";
+import { getNote, getSession, retrySession, hideBrief, saveDoc } from "@/lib/api";
 import type { Visual } from "@/lib/contract";
 import { clock, parseMarkdown, splitSources, spoken } from "@/lib/text";
 import { useNarration } from "@/lib/useNarration";
@@ -42,20 +44,24 @@ function Loader() {
   const session = params.get("session");
   const note = params.get("note");
   const [doc, setDoc] = useState<Doc | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Problem | null>(null);
+  const [closed, setClosed] = useState(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
-    if (!session && !note) return setError("There is no study doc here.");
+    if (!session && !note) return setError({ code: "not_found", message: "There is no study doc here.", retryable: false });
+    setError(null);
+    setClosed(false);
     if (note) {
       getNote(note).then((found) => {
         const { body, sources } = splitSources(found.markdown);
         setDoc({ title: String(found.frontmatter.title ?? note), markdown: body, sources, visual: found.visual, note });
-      }).catch((problem: Error) => setError(problem.message));
+      }).catch((problem) => setError(problemOf(problem)));
       return;
     }
     let timer: ReturnType<typeof setTimeout>;
     const load = () => getSession(session!).then((s) => {
-      if (s.error) return setError(s.error.message);
+      if (s.error && !s.brief?.markdown) return setError(s.error);
       if (s.brief?.markdown) {
         setDoc({
           title: s.topic, markdown: s.brief.markdown, sources: s.brief.sources, visual: s.visual,
@@ -63,17 +69,34 @@ function Loader() {
         });
       }
       timer = setTimeout(load, s.brief?.markdown ? 3000 : 1000); // the visual and the stage can still change
-    }).catch((problem: Error) => setError(problem.message));
+    }).catch((failed) => {
+      const problem = problemOf(failed);
+      setError(problem); // shown only if there is no doc yet
+      if (problem.code !== "not_found") timer = setTimeout(load, 5000);
+    });
     void load();
     return () => clearTimeout(timer);
-  }, [session, note]);
+  }, [session, note, tries]);
 
   if (!doc) {
+    const retry = () => {
+      const again = () => setTries(tries + 1);
+      // The research may have failed, or only the way to it.
+      if (session) retrySession(session).then(again, (failed) => setError(problemOf(failed)));
+      else again();
+    };
     return (
       <Page>
+        <Connection />
         <Notice art={<Spot name={error ? "empty" : "research"} className="w-full" />} title={error ? "This doc did not open" : "Writing your study doc"}>
-          <p className="m-0 text-[17px] text-mute">{error || "It opens here as soon as it is ready."}</p>
-          {error && <ButtonLink href="/">Go to the start page</ButtonLink>}
+          <p className="m-0 text-[17px] text-mute">{error?.message ?? "It opens here as soon as it is ready."}</p>
+          {error && (
+            <div className="flex flex-wrap justify-center gap-2.5">
+              {error.code !== "not_found" && <Button kind="primary" icon="refresh" onClick={retry}>Try again</Button>}
+              <ButtonLink href="/">Go to the start page</ButtonLink>
+            </div>
+          )}
+          <Trouble problem={closed ? null : error} onRetry={retry} onClose={() => setClosed(true)} />
         </Notice>
       </Page>
     );
@@ -113,10 +136,11 @@ function Hidden({ session }: { session: string }) {
 function Reader({ doc }: { doc: Doc }) {
   const router = useRouter();
   const { settings, still } = useSettings();
-  const { begin, busy, error } = useReview();
+  const { begin, busy, trouble } = useReview();
   const [saved, setSaved] = useState(doc.saved);
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState("");
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [unsaved, setUnsaved] = useState(false);
   const [current, setCurrent] = useState("");
   const [open, setOpen] = useState(true);
 
@@ -155,24 +179,25 @@ function Reader({ doc }: { doc: Doc }) {
 
   const save = async () => {
     setSaving(true);
-    setProblem("");
+    setUnsaved(false);
     try {
       await saveDoc(doc.session!);
       setSaved(true);
-    } catch (e) {
-      setProblem((e as Error).message);
+    } catch {
+      setUnsaved(true);
     }
     setSaving(false);
   };
 
   const test = async () => {
     read.stop();
+    setProblem(null);
     if (!doc.session) return begin({ note_slug: doc.note, mode: "test" });
     try {
       await hideBrief(doc.session);
       backToSession(doc.session, router.push);
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(problemOf(e));
     }
   };
 
@@ -199,6 +224,13 @@ function Reader({ doc }: { doc: Doc }) {
           <ThemeToggle size="h-10 w-10" />
         </div>
       </header>
+      <Connection />
+      {unsaved && (
+        <Banner stick tone="red" icon="save" title="Your doc didn’t save." action={<Choice icon="refresh" onClick={save}>Save again</Choice>}>
+          It’s still here, so nothing is lost yet.
+        </Banner>
+      )}
+      <ReadingTrouble read={read} />
       <main className="mx-auto flex w-full max-w-[1180px] flex-1 flex-wrap-reverse items-start justify-center gap-14 px-8 pb-16 pt-10 max-sm:gap-8 max-sm:px-4">
         <div className="flex min-w-0 flex-[999_1_560px] justify-center max-sm:flex-[999_1_280px]">
           <article data-doc className="flex min-w-0 max-w-[680px] flex-col gap-[18px]">
@@ -262,7 +294,7 @@ function Reader({ doc }: { doc: Doc }) {
               </Badge>
               <Badge tone="blue" icon="check">Highlights as it reads</Badge>
             </div>
-            {read.error && <Alert>{read.error}</Alert>}
+            {inPlace(read.error) && <Alert>{inPlace(read.error)}</Alert>}
           </div>
           {sections.length > 0 && (
             <nav aria-label="Contents" className="flex flex-col gap-1.5 max-[960px]:hidden">
@@ -290,7 +322,9 @@ function Reader({ doc }: { doc: Doc }) {
               <Button wide kind="primary" after="arrow" disabled={busy || doc.stage === "research"} onClick={test}>I’m ready to be tested</Button>
             </div>
           )}
-          {(problem || error) && <Alert>{problem || error}</Alert>}
+          {trouble}
+          {inPlace(problem) && <Alert>{inPlace(problem)}</Alert>}
+          <Trouble problem={problem} onRetry={test} onClose={() => setProblem(null)} />
         </aside>
       </main>
     </Page>

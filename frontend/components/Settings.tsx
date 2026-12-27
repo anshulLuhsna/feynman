@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Alert, Badge, Button, CARD, Icon, Page, Switch, TopBar, type IconName } from "@/components/ui";
-import { exportUrl, getFolder, setFolder } from "@/lib/api";
+import { getExport, getFolder, setFolder } from "@/lib/api";
 import type { Folder, Strictness, Voice } from "@/lib/contract";
 import { LINES, MAX_WEIGHT, PACES, PARTS, rebalance, VOICES } from "@/lib/settings";
 import { useSettings } from "@/lib/useSettings";
@@ -193,11 +193,25 @@ function KnowledgeFolder() {
   const [folder, setCurrent] = useState<Folder | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
     getFolder().then(setCurrent).catch((problem: Error) => setError(problem.message));
   }, []);
+
+  const download = async () => {
+    setError("");
+    setExporting(true);
+    try {
+      const url = URL.createObjectURL(await getExport());
+      Object.assign(document.createElement("a"), { href: url, download: "feynman-knowledge.zip" }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (problem) {
+      setError((problem as Error).message);
+    }
+    setExporting(false);
+  };
 
   const save = async () => {
     if (!draft?.trim()) return;
@@ -251,9 +265,9 @@ function KnowledgeFolder() {
           ) : (
             <Button key="save" size="small" kind="primary" type="submit">Save</Button>
           )}
-          <a href={exportUrl()} download className="inline-flex h-10 items-center rounded-xl px-3.5 text-[15px] font-semibold text-blue-deep no-underline hover:bg-blue-tint">
-            Export as .zip
-          </a>
+          <button type="button" disabled={exporting} onClick={download} className="inline-flex h-10 items-center rounded-xl px-3.5 text-[15px] font-semibold text-blue-deep hover:bg-blue-tint disabled:opacity-60">
+            {exporting ? "Exporting…" : "Export as .zip"}
+          </button>
         </form>
         {message && <span role="status" className="text-[14px] text-mute">{message}</span>}
         {error && <Alert>{error}</Alert>}

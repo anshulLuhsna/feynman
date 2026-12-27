@@ -18,7 +18,7 @@ const config: Config = {
         green: { DEFAULT: "var(--green)", text: "var(--green-text)", tint: "var(--green-tint)" },
         amber: { DEFAULT: "var(--amber)", text: "var(--amber-text)", tint: "var(--amber-tint)" },
         red: { DEFAULT: "var(--red)", text: "var(--red-text)", tint: "var(--red-tint)", stop: "var(--stop)" },
-        info: { DEFAULT: "var(--info)", tint: "var(--info-tint)" },
+        info: { DEFAULT: "var(--info)", edge: "var(--info-edge)", tint: "var(--info-tint)" },
       },
       // Fills that differ from the text and border shade in the dark theme.
       backgroundColor: {
@@ -34,7 +34,7 @@ const config: Config = {
         sans: ['"Noto Sans"', '"Noto Sans Devanagari"', "system-ui", "-apple-system", '"Segoe UI"', "sans-serif"],
         mono: ['"Noto Sans Mono"', "ui-monospace", "Menlo", "Consolas", "monospace"],
       },
-      boxShadow: { soft: "0 1px 2px rgb(26 20 10 / 0.08), 0 2px 8px rgb(26 20 10 / 0.08)" },
+      boxShadow: { pop: "0 1px 2px rgb(26 20 10 / 0.08), 0 8px 24px rgb(26 20 10 / 0.12)", soft: "0 1px 2px rgb(26 20 10 / 0.08), 0 2px 8px rgb(26 20 10 / 0.08)" },
     },
   },
   plugins: [],

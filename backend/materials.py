@@ -109,7 +109,7 @@ async def _ocr(name: str, data: bytes, mime: str) -> str:
             results = (await client.get(f"{DOC_AI}/{job}/results")).raise_for_status().json()
     except (httpx.HTTPError, KeyError, ValueError) as error:
         log.warning("document reading failed: %s", type(error).__name__)
-        raise Unreadable(f"Couldn’t read {name} just now. Try again.") from None
+        raise Unreadable(f"Couldn’t read {name} just now. Try again.") from error
     blocks = [block for doc in results.get("documents") or [] for page in doc.get("pages") or []
               for block in sorted(page.get("blocks") or [], key=lambda b: b.get("reading_order") or 0)]
     return re.sub(r"<[^>]+>", " ", "\n".join(str(b.get("text") or "") for b in blocks))

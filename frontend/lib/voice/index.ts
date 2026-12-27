@@ -382,6 +382,17 @@ export class VoiceClient {
     this.options.onStatus?.("closed");
   }
 
+  /** Start over with a new connection, when the old one may be dead without knowing it. */
+  reconnect(): void {
+    if (this.closed || !this.socket) return;
+    clearTimeout(this.timer);
+    const old = this.socket;
+    this.failures = 1;
+    this.stopSpeech();
+    this.connect();
+    old.close();
+  }
+
   // ---------- connection ----------
 
   private connect(): void {

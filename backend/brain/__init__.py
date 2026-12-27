@@ -110,7 +110,7 @@ async def prepare(session: Session) -> None:
         sources = doc.material_sources(session.materials) + sources
         if not sources:
             sources, cached = fallback.fallback_sources(session.topic), True
-        session.brief = Brief(sources=sources, cached=cached)
+        session.brief = Brief(sources=sources, cached=cached, search_failed=cached and research.has_key())
     save(session)
 
     _, rubric, cluster, tags = fallback.fallback_pack(session, pasted, hits)

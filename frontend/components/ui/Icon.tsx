@@ -1,6 +1,96 @@
 // Icons from the design, drawn on a 24 by 24 grid.
 
 const PATHS = {
+  hourglass: (
+    <>
+      <path d="M6 2h12" />
+      <path d="M6 22h12" />
+      <path d="M7 2v4a5 5 0 0 0 10 0V2" />
+      <path d="M7 22v-4a5 5 0 0 1 10 0v4" />
+    </>
+  ),
+  server: (
+    <>
+      <rect x="3" y="3" width="18" height="7" rx="2" />
+      <rect x="3" y="14" width="18" height="7" rx="2" />
+      <path d="M7 6.5h.01" />
+      <path d="M7 17.5h.01" />
+      <path d="m14 15 4 4" />
+      <path d="m18 15-4 4" />
+    </>
+  ),
+  refresh: (
+    <>
+      <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
+      <path d="M21 3v5h-5" />
+      <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
+      <path d="M8 16H3v5" />
+    </>
+  ),
+  gauge: (
+    <>
+      <path d="M12 14l4-4" />
+      <path d="M3.3 19a10 10 0 1 1 17.4 0" />
+    </>
+  ),
+  wifi: (
+    <>
+      <path d="M5 12.9a10 10 0 0 1 14 0" />
+      <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+      <path d="M2 8.8a15 15 0 0 1 20 0" />
+      <path d="M12 20h.01" />
+    </>
+  ),
+  offline: (
+    <>
+      <path d="M2 2l20 20" />
+      <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+      <path d="M5 12.9a10 10 0 0 1 5.2-2.8" />
+      <path d="M19 12.9a10 10 0 0 0-2.6-1.9" />
+      <path d="M2 8.8a15 15 0 0 1 4.2-2.6" />
+      <path d="M22 8.8A15 15 0 0 0 11 5" />
+      <path d="M12 20h.01" />
+    </>
+  ),
+  coin: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M14.5 9.5c-.4-.9-1.4-1.5-2.5-1.5-1.4 0-2.5.8-2.5 2s1.1 1.7 2.5 2 2.5.8 2.5 2-1.1 2-2.5 2c-1.1 0-2.1-.6-2.5-1.5" />
+      <path d="M12 6.5v1.5" />
+      <path d="M12 16v1.5" />
+    </>
+  ),
+  clock: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  badFile: (
+    <>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <path d="M14 2v6h6" />
+      <path d="m9.5 12.5 5 5" />
+      <path d="m14.5 12.5-5 5" />
+    </>
+  ),
+  micOff: (
+    <>
+      <path d="M2 2l20 20" />
+      <path d="M18.9 13A7 7 0 0 0 19 12v-2" />
+      <path d="M5 10v2a7 7 0 0 0 12 5" />
+      <path d="M15 9.3V5a3 3 0 0 0-5.7-1.3" />
+      <path d="M9 9v3a3 3 0 0 0 5.1 2.1" />
+      <path d="M12 19v3" />
+    </>
+  ),
+  save: (
+    <>
+      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
+      <path d="M17 21v-8H7v8" />
+      <path d="M7 3v5h8" />
+    </>
+  ),
   home: (
     <>
       <path d="M3 10.5 12 3l9 7.5" />

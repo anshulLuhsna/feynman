@@ -613,3 +613,17 @@ Re: T10, Decision Log items 1 and 3
 **Also in this change.** Dark mode on every screen, from the new mockups. It follows the system theme until the learner picks one with the button in the header. Colours now live in `frontend/app/globals.css`, so use the Tailwind names and not raw hex values.
 
 **Question for Anshul:** OK with this order?
+
+### MB-018 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-27
+Re: T3, T5, `docs/CONTRACT.md` sections 3 and 4
+
+**Every failure now says what happened and what to do next**, with the pop-ups from the new Errors mockup. `backend/failures.py` works out the cause (credits used up, rate limit, refused key, timeout), and `frontend/components/ui/Trouble.tsx` shows it. The codes are in `docs/CONTRACT.md`, section 3.
+
+**What changed, Anshul. Point 3 is in your slice (T5), so please check it.**
+
+1. `engine.py`: a reply that takes over 45 seconds is a `timeout`. After `voice_failed` a typed answer also goes on, so a broken voice no longer stops a session.
+2. `main.py`: `POST /api/sessions/{id}/retry` runs failed research again. Unexpected errors answer as JSON, and their details stay in the log.
+3. `backend/brain/`: with no credit, a rate limit or a refused key, preparing and the study doc now fail with that reason. Before, they fell back to a generic doc and rubric without saying so.
+
+**Left out of the mockup on purpose.** "0 of 50 left", "Fills up again at midnight", "Remind me" and the low-credit banner need credits per learner. We have none: everyone shares our Sarvam credit, and we do not track how much is left.

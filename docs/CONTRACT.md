@@ -40,7 +40,8 @@ The server owns the session and is the only side that changes `stage`. Sessions 
   "brief": {
     "markdown": "...",
     "sources": [{ "title": "...", "url": "https://...", "detail": "Wikipedia", "kind": "web" }],
-    "cached": false
+    "cached": false,
+    "search_failed": false
   },
   "result": null,
   "note_slug": null,
@@ -62,7 +63,7 @@ The server owns the session and is the only side that changes `stage`. Sessions 
 | `repair` | Every gap is restated or skipped. Skipped if there are no gaps. |
 | `filed` | The note is written. End of session. |
 
-If a step fails, `stage` stays where it is and `error` is set to `{ "code", "message", "retryable" }`.
+If a step fails, `stage` stays where it is and `error` is set to `{ "code", "message", "retryable", "retry_after"? }`. `POST /api/sessions/{id}/retry` clears it and does that step again.
 
 A re-interview creates a new session from a note. With `mode: "test"` (the default) it starts at `grill`. With `mode: "talk"` it starts at `pretest`.
 
@@ -104,12 +105,13 @@ Never sent to the browser, in REST or WSS.
 
 ## 3. REST
 
-All JSON, under `/api`. Errors use `{ "error": { "code", "message", "retryable" } }`.
+All JSON, under `/api`. Errors use `{ "error": { "code", "message", "retryable", "retry_after"? } }`, also for an unknown address and for a crash. The codes are at the end of this section.
 
 | Method and path | Body | Returns | Owner |
 | --- | --- | --- | --- |
 | `POST /api/sessions` | `{topic, goal?, source_text?, material_ids?, settings?}` or `{note_slug, mode?, settings?}` | Session | Anshul |
 | `GET /api/sessions/{id}` | | Session | Anshul |
+| `POST /api/sessions/{id}/retry` | | Session, with the failed background work started again | Anish |
 | `POST /api/sessions/{id}/hide` | | Session | Anshul |
 | `POST /api/sessions/{id}/skip-gap` | | Session | Anshul |
 | `POST /api/sessions/{id}/file` | | Session with `note_slug` | Anshul |
@@ -129,6 +131,25 @@ All JSON, under `/api`. Errors use `{ "error": { "code", "message", "retryable" 
 Graph node: `{slug, title, cluster, mastery, next_review, score, path, stub}`. A stub is a topic that a note links to but that has no note yet. Link: `{source, target}`, both slugs.
 
 During `research`, the UI polls `GET /api/sessions/{id}` once a second. `brief.sources` can fill in before `brief.markdown`.
+
+### Error codes
+
+`backend/failures.py` works out why a service failed. The browser picks the pop-up from the code, in `frontend/lib/problem.ts`. These codes are the same in REST, in `session.error`, in the voice WebSocket and in `/api/dictate`.
+
+| Code | HTTP | Meaning | What the learner sees |
+| --- | --- | --- | --- |
+| `credits_exhausted` | 402 | Sarvam or Groq has no credit left | Dialog |
+| `rate_limited` | 429 | Too many requests. `retry_after` is in seconds. | Toast that counts down and tries again |
+| `timeout` | 504 | No answer in time. 45 seconds for a reply. | Dialog |
+| `not_configured` | 503 | A key is missing or was refused | Dialog |
+| `voice_failed` | 502 | The voice or the hearing broke | Banner, and typing goes on |
+| `filing_failed` | 502 | The note was not written | Banner with Save again |
+| `server_error` | 500 | A bug. The details are only in the server log. | Dialog |
+| `research_failed`, `llm_failed`, `grading_failed` | | A step failed for any other reason | Dialog |
+
+Other codes, such as `not_found`, `wrong_stage` and `unreadable`, come with a message that is shown as it is. The browser adds `offline`, `unreachable`, `disconnected` and `too_big` itself.
+
+`brief.search_failed` is true if the web search broke. The study doc then does without web sources.
 
 ## 4. Voice WebSocket
 
@@ -192,7 +213,7 @@ After any other code, reconnect with a growing delay.
 | `gap` | `gap` | The gap now being repaired |
 | `stage` | `stage` | The session moved to a new stage |
 | `result` | `result` | Sent after the grill, and again as final after repair |
-| `error` | `code`, `message`, `retryable` | The turn failed visibly. The UI shows Retry. |
+| `error` | `code`, `message`, `retryable`, `retry_after?` | The turn failed visibly. The UI shows Retry. After `voice_failed` the server also takes a typed `answer`, so a broken voice does not end the session. |
 | `metrics` | `turn`, `quiet_ms` (silence before we took the answer as finished), `stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, `total_ms` | Timing for the latency budget |
 
 `turn` is a number that goes up by one for each thing Feynman says. After an `interrupt`, the browser drops audio until the next `speech.start`.
