@@ -122,7 +122,7 @@ class Engine:
         while True:
             await asyncio.sleep(SYNC_SECONDS)
             await sync(self.session.id)
-            if self.session.voice != self.voice:
+            if self.session.voice > self.voice:
                 await self.ws.close(4009)
                 return
 

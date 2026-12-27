@@ -225,7 +225,7 @@ class Session(BaseModel):
     jobs: dict[str, float] = Field(default_factory=dict, exclude=True)  # background work, and until when it is taken
     gap_ends: float = Field(default=0, exclude=True)
     held: Held | None = Field(default=None, exclude=True)
-    voice: str = Field(default="", exclude=True)  # which voice connection is the current one
+    voice: float = Field(default=0, exclude=True)  # when the current voice connection was opened
 
 
 _sessions: dict[str, Session] = {}
@@ -245,7 +245,31 @@ def save(session: Session) -> None:
 
 # ---------- sharing sessions between servers, on Vercel only ----------
 
-_stored: dict[str, dict] = {}  # each session as the store last had it
+# The store has no transactions, so a session is kept in parts that are rarely written by two servers at once.
+PARTS = {
+    "start": ("id", "topic", "goal", "settings", "materials", "source_text", "created_at"),
+    "stage": ("stage", "gap_ends"),
+    "pretest": ("pretest",),
+    "research": ("brief", "rubric", "pack"),
+    "quiz": ("quiz",),
+    "visual": ("visual",),
+    "jobs": ("jobs", "error"),
+    "note": ("note_slug", "doc_saved"),
+    "voice": ("voice",),
+    "talk": ("starting_point", "transcript", "jargon_events", "visual_shown", "step", "dropped", "explained",
+             "answers", "marks", "verdicts", "result", "held"),
+}
+
+
+class _Copy:
+    """What this server knows about the stored session."""
+
+    def __init__(self) -> None:
+        self.version: str | None = None  # changes after every write, so most checks read only this
+        self.parts: dict[str, dict] = {}  # name to {"at": when it was written, "fields": {...}}
+
+
+_copies: defaultdict[str, _Copy] = defaultdict(_Copy)
 _locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 _queued: set[str] = set()
 
@@ -263,14 +287,20 @@ def _fields(session: Session) -> dict:
 async def sync(session_id: str) -> Session | None:
     """The session, after exchanging changes with other servers.
 
-    A field changed here since the last time wins. Every other field takes the stored value. The Session
-    object stays the same one, so work in progress sees the news.
+    A field changed here since the last time wins. Every other field takes the newest stored value. The
+    Session object stays the same one, so work in progress sees the news.
     """
     if not cloud.ON:
         return get(session_id)
     async with _locks[session_id]:
+        key, copy = f"session:{session_id}", _copies[session_id]
         try:
-            stored = await cloud.get(f"session:{session_id}")
+            version, newer = await cloud.get(key), {}
+            if version and version != copy.version:
+                found = await asyncio.gather(*(cloud.get(f"{key}:{part}") for part in PARTS))
+                # A read can be older than what we have, so compare the times.
+                newer = {part: x for part, x in zip(PARTS, found)
+                         if x and x["at"] > copy.parts.get(part, {"at": 0})["at"]}
         except Exception:
             if session_id not in _sessions:
                 raise
@@ -278,27 +308,41 @@ async def sync(session_id: str) -> Session | None:
             return _sessions[session_id]
         session = _sessions.get(session_id)
         if session is None:
-            if stored is not None:
-                session = _sessions[session_id] = Session.model_validate(stored)
-                _stored[session_id] = _fields(session)
+            if "start" not in newer:
+                return None
+            copy.version, copy.parts = version, newer
+            session = _sessions[session_id] = Session.model_validate(
+                {name: value for x in newer.values() for name, value in x["fields"].items()})
             return session
-        mine, before = _fields(session), _stored.get(session_id, {})
-        changed = {name for name in mine if name not in before or mine[name] != before[name]}
-        merged = {**mine, **(stored or {}), **{name: mine[name] for name in changed}}
-        news = [name for name in mine if merged[name] != mine[name]]
+
+        mine, news, writes = _fields(session), {}, {}
+        for part, names in PARTS.items():
+            before = copy.parts.get(part) if version else None  # with no version, the store forgot the session
+            latest = newer.get(part) or before or {"at": 0, "fields": {}}
+            changed = {n: mine[n] for n in names if before is None or mine[n] != before["fields"].get(n)}
+            if before is None and part in newer:
+                changed = {}
+            merged = {**{n: mine[n] for n in names}, **latest["fields"], **changed}
+            news |= {n: merged[n] for n in names if merged[n] != mine[n]}
+            if changed:
+                writes[part] = {"at": max(time.time(), latest["at"] + 0.001), "fields": merged}
+            elif latest["at"]:
+                copy.parts[part] = latest
         if news:
-            fresh = Session.model_validate(merged)
+            fresh = Session.model_validate({**mine, **news})
             for name in news:
                 setattr(session, name, getattr(fresh, name))
             if "stage" in news:
                 _tell(session)
-        if merged != stored:
+        # Not the version we are about to write: another server may write at the same moment, and we must see that.
+        copy.version = version
+        if writes:
             try:
-                await cloud.put(f"session:{session_id}", merged)
+                await asyncio.gather(*(cloud.put(f"{key}:{part}", x) for part, x in writes.items()))
+                await cloud.put(key, secrets.token_hex(4))
+                copy.parts |= writes
             except Exception:
-                log.exception("could not store session %s", session_id)
-                merged = {**merged, **{name: before.get(name) for name in changed}}  # try these again next time
-        _stored[session_id] = merged
+                log.exception("could not store session %s", session_id)  # the next sync tries again
         return session
 
 

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import time
+from collections import defaultdict
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,15 +30,36 @@ def store(monkeypatch):
     return kept
 
 
+def fields(store, sid, part):
+    return json.loads(store[f"session:{sid}:{part}"])["fields"]
+
+
+async def stop_server(session):
+    """Leave the session in the store only, as if the server that made it is gone."""
+    contract._sessions[session.id] = session
+    await contract.sync(session.id)
+    del contract._sessions[session.id], contract._copies[session.id]
+
+
+class NoLock:
+    """Each server has its own lock, so one never waits for the other."""
+
+    async def __aenter__(self):
+        pass
+
+    async def __aexit__(self, *_):
+        pass
+
+
 class Server:
     """Swaps in the memory of one server."""
 
     def __init__(self, monkeypatch):
-        self.monkeypatch, self.sessions, self.stored = monkeypatch, {}, {}
+        self.monkeypatch, self.sessions, self.copies = monkeypatch, {}, defaultdict(contract._Copy)
 
     def __enter__(self):
         self.monkeypatch.setattr(contract, "_sessions", self.sessions)
-        self.monkeypatch.setattr(contract, "_stored", self.stored)
+        self.monkeypatch.setattr(contract, "_copies", self.copies)
 
     def __exit__(self, *_):
         pass
@@ -81,6 +103,59 @@ def test_two_servers_share_one_session(store, monkeypatch):
     asyncio.run(scenario())
 
 
+def test_every_field_is_in_one_part():
+    assert sorted(n for names in contract.PARTS.values() for n in names) == sorted(Session.model_fields)
+
+
+def test_two_servers_writing_at_once_both_count(store, monkeypatch):
+    """Both read, then both write. This once closed the voice of the only open tab."""
+    here, there = Server(monkeypatch), Server(monkeypatch)
+
+    async def scenario():
+        with here:
+            session = Session(topic="Locks", goal="Explain")
+            contract._sessions[session.id] = session
+            await contract.sync(session.id)
+        with there:
+            copy = await contract.sync(session.id)
+            copy.visual_shown = True
+            plain = cloud.put
+
+            async def slow(key, value):
+                monkeypatch.setattr(cloud, "put", plain)
+                with here:  # writes between the other server's read and its write
+                    session.voice, session.stage = 5.0, "research"
+                    await contract.sync(session.id)
+                with there:
+                    await plain(key, value)
+
+            monkeypatch.setattr(cloud, "put", slow)
+            monkeypatch.setattr(contract, "_locks", defaultdict(NoLock))
+            await contract.sync(session.id)
+            await contract.sync(session.id)
+            assert copy.voice == 5.0 and copy.stage == "research" and copy.visual_shown
+        with here:
+            await contract.sync(session.id)
+            assert session.voice == 5.0 and session.visual_shown
+
+    asyncio.run(scenario())
+
+
+def test_an_old_read_changes_nothing(store):
+    async def scenario():
+        session = Session(topic="Locks", goal="Explain")
+        contract._sessions[session.id] = session
+        await contract.sync(session.id)
+        old = dict(store)
+        session.step = 2
+        await contract.sync(session.id)
+        store.update({k: v for k, v in old.items() if k.count(":") == 2})  # the parts, not the version
+        await contract.sync(session.id)
+        assert session.step == 2
+
+    asyncio.run(scenario())
+
+
 def test_a_change_is_sent_again_after_the_store_fails(store, monkeypatch):
     async def scenario():
         session = Session(topic="Locks", goal="Explain")
@@ -97,7 +172,7 @@ def test_a_change_is_sent_again_after_the_store_fails(store, monkeypatch):
         assert session.step == 3
         monkeypatch.setattr(cloud, "put", works)
         await contract.sync(session.id)
-        assert json.loads(store[f"session:{session.id}"])["step"] == 3
+        assert fields(store, session.id, "talk")["step"] == 3
 
     asyncio.run(scenario())
 
@@ -150,7 +225,7 @@ def test_notes_from_two_servers_are_both_kept(store, monkeypatch, tmp_path):
 def test_research_goes_on_after_a_server_stops(store):
     with TestClient(main.app) as client:
         session = Session(topic="Locks", goal="Explain", stage="research", jobs={"prepare": time.time() + 0.5})
-        store[f"session:{session.id}"] = json.dumps(contract._fields(session))
+        client.portal.call(stop_server, session)
         end = time.time() + 6
         while (s := client.get(f"/api/sessions/{session.id}").json())["stage"] != "brief":
             assert time.time() < end, s["stage"]
@@ -235,7 +310,7 @@ def test_another_server_takes_over_the_voice(store, monkeypatch):
         with client.websocket_connect(f"/api/sessions/{sid}/voice") as ws:
             assert ws.receive_json()["type"] == "ready"
             time.sleep(0.3)
-            other = json.loads(store[f"session:{sid}"])
-            store[f"session:{sid}"] = json.dumps({**other, "voice": "someone else"})
+            store[f"session:{sid}:voice"] = json.dumps({"at": time.time(), "fields": {"voice": time.time()}})
+            store[f"session:{sid}"] = json.dumps("changed")
             assert ws.receive()["code"] == 4009
             time.sleep(0.1)

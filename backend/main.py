@@ -5,7 +5,6 @@ import io
 import json
 import logging
 import os
-import secrets
 import time
 import zipfile
 from collections import OrderedDict
@@ -439,7 +438,7 @@ async def voice(ws: WebSocket, session_id: str) -> None:
         await ws.close(4001)
         return
     # One connection per session: a new tab or a reconnect replaces the old one.
-    session.voice = secrets.token_hex(4)  # an engine on another server sees this and closes
+    session.voice = time.time()  # an engine on another server sees this and closes
     contract.save(session)
     old = _voices.get(session_id)
     _voices[session_id] = ws
