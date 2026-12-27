@@ -1,64 +1,62 @@
-import type { GraphPayload, Note, Session } from "./contract";
+import type { Folder, GraphPayload, Material, Note, Session, SessionSettings, Voice } from "./contract";
 
+/** `next dev` runs on port 3000 and talks to the backend on 8000. Otherwise both share one origin. */
 export function apiBase(): string {
-  if (typeof window === "undefined") return "";
-  if (window.location.port === "3000") return "http://localhost:8000";
-  return "";
+  return typeof window !== "undefined" && window.location.port === "3000" ? "http://localhost:8000" : "";
 }
 
-export function wsBase(): string {
-  const http = apiBase() || (typeof window === "undefined" ? "http://localhost:8000" : window.location.origin);
-  return http.replace(/^http/, "ws");
+async function check(response: Response): Promise<Response> {
+  if (response.ok) return response;
+  const data = await response.json().catch(() => null);
+  throw new Error(data?.error?.message || `Request failed (${response.status})`);
 }
 
-async function parse<T>(response: Response): Promise<T> {
-  const data = await response.json();
-  if (!response.ok) {
-    const message = data?.error?.message || `Request failed (${response.status})`;
-    throw new Error(message);
-  }
-  return data as T;
+async function call<T>(path: string, method = "GET", body?: object): Promise<T> {
+  const form = body instanceof FormData;
+  const response = await fetch(`${apiBase()}/api${path}`, {
+    method,
+    headers: body && !form ? { "Content-Type": "application/json" } : undefined,
+    body: form ? body : body && JSON.stringify(body),
+  });
+  return (await check(response)).json();
 }
 
-export async function createSession(body: {
+const at = (id: string) => `/sessions/${encodeURIComponent(id)}`;
+
+export type NewSession = {
   topic?: string;
   goal?: string;
   note_slug?: string;
-  source_text?: string;
-}): Promise<Session> {
-  return parse<Session>(
-    await fetch(`${apiBase()}/api/sessions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  );
+  mode?: "talk" | "test";
+  material_ids?: string[];
+  settings?: SessionSettings;
+};
+
+export const createSession = (body: NewSession) => call<Session>("/sessions", "POST", body);
+export const getSession = (id: string) => call<Session>(at(id));
+export const hideBrief = (id: string) => call<Session>(`${at(id)}/hide`, "POST");
+export const skipGap = (id: string) => call<Session>(`${at(id)}/skip-gap`, "POST");
+export const fileSession = (id: string) => call<Session>(`${at(id)}/file`, "POST");
+export const saveDoc = (id: string) => call<Session>(`${at(id)}/save-doc`, "POST");
+export const getNote = (slug: string) => call<Note>(`/notes/${encodeURIComponent(slug)}`);
+export const getGraph = () => call<GraphPayload>("/graph");
+export const getFolder = () => call<Folder>("/knowledge");
+export const setFolder = (path: string) => call<Folder>("/knowledge", "PUT", { path });
+export const addLink = (url: string) => call<Material>("/links", "POST", { url });
+export const exportUrl = () => `${apiBase()}/api/knowledge.zip`;
+
+export function addFile(file: File): Promise<Material> {
+  const body = new FormData();
+  body.append("file", file);
+  return call<Material>("/materials", "POST", body);
 }
 
-export async function getSession(id: string): Promise<Session> {
-  return parse<Session>(await fetch(`${apiBase()}/api/sessions/${id}`));
-}
-
-export async function hideBrief(id: string): Promise<Session> {
-  return parse<Session>(await fetch(`${apiBase()}/api/sessions/${id}/hide`, { method: "POST" }));
-}
-
-export async function skipGap(id: string): Promise<Session> {
-  return parse<Session>(await fetch(`${apiBase()}/api/sessions/${id}/skip-gap`, { method: "POST" }));
-}
-
-export async function fileSession(id: string): Promise<Session> {
-  return parse<Session>(await fetch(`${apiBase()}/api/sessions/${id}/file`, { method: "POST" }));
-}
-
-export async function getNote(slug: string): Promise<Note> {
-  return parse<Note>(await fetch(`${apiBase()}/api/notes/${encodeURIComponent(slug)}`));
-}
-
-export async function getGraph(): Promise<GraphPayload> {
-  return parse<GraphPayload>(await fetch(`${apiBase()}/api/graph`));
-}
-
-export async function health(): Promise<{ ok: boolean }> {
-  return parse<{ ok: boolean }>(await fetch(`${apiBase()}/api/health`));
+export async function getSpeech(text: string, voice: Voice, signal?: AbortSignal): Promise<Blob> {
+  const response = await fetch(`${apiBase()}/api/speech`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, voice }),
+    signal,
+  });
+  return (await check(response)).blob();
 }

@@ -83,6 +83,7 @@ export class MicError extends Error {
 }
 
 function micError(error: unknown): MicError {
+  if (error instanceof MicError) return error;
   const name = (error as { name?: string } | null)?.name;
   if (name === "NotAllowedError" || name === "SecurityError") {
     return new MicError("denied", "Microphone access is blocked. Allow it in your browser, then try again.");
@@ -155,13 +156,91 @@ export class Player {
   }
 }
 
+export function canRecord(): boolean {
+  return !!globalThis.navigator?.mediaDevices?.getUserMedia;
+}
+
+/** The microphone as 100 ms frames of 16 kHz PCM. */
+export class Recorder {
+  private stream: MediaStream;
+  private context: AudioContext;
+  private node: AudioWorkletNode;
+
+  private constructor(stream: MediaStream, context: AudioContext, node: AudioWorkletNode) {
+    this.stream = stream;
+    this.context = context;
+    this.node = node;
+  }
+
+  /** Throws MicError. Call it from a click or tap. */
+  static async open(onFrame: (pcm: ArrayBuffer, level: number) => void, onLost: () => void): Promise<Recorder> {
+    if (!canRecord()) throw new MicError("insecure", "The microphone needs HTTPS or localhost.");
+    const context = new AudioContext();
+    let stream: MediaStream | null = null;
+    try {
+      const resumed = context.resume();
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      await resumed;
+      const url = URL.createObjectURL(new Blob([MIC_WORKLET], { type: "text/javascript" }));
+      try {
+        await context.audioWorklet.addModule(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      void context.close().catch(() => {});
+      throw micError(error);
+    }
+    const node = new AudioWorkletNode(context, "feynman-mic", { numberOfOutputs: 0 });
+    node.port.onmessage = ({ data }) => onFrame(data.pcm, Math.min(1, data.level * 4));
+    context.createMediaStreamSource(stream).connect(node);
+    for (const track of stream.getTracks()) track.onended = onLost; // not called by our own stop()
+    return new Recorder(stream, context, node);
+  }
+
+  enable(on: boolean): void {
+    this.stream.getAudioTracks().forEach((track) => (track.enabled = on));
+  }
+
+  /** Drop what is still in the filter, such as the tail of Feynman's voice. */
+  reset(): void {
+    this.node.port.postMessage("reset");
+  }
+
+  close(): void {
+    this.stream.getTracks().forEach((track) => track.stop());
+    this.node.disconnect();
+    void this.context.close().catch(() => {});
+  }
+}
+
+function wav(chunks: ArrayBuffer[]): Blob {
+  const size = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+  const head = new DataView(new ArrayBuffer(44));
+  const text = (at: number, value: string) => [...value].forEach((c, i) => head.setUint8(at + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  head.setUint32(4, 36 + size, true);
+  text(8, "WAVEfmt ");
+  head.setUint32(16, 16, true);
+  head.setUint16(20, 1, true);
+  head.setUint16(22, 1, true);
+  head.setUint32(24, PLAYBACK_RATE, true);
+  head.setUint32(28, PLAYBACK_RATE * 2, true);
+  head.setUint16(32, 2, true);
+  head.setUint16(34, 16, true);
+  text(36, "data");
+  head.setUint32(40, size, true);
+  return new Blob([head, ...chunks], { type: "audio/wav" });
+}
+
 export class VoiceClient {
   private options: VoiceOptions;
   private socket: WebSocket | null = null;
-  private stream: MediaStream | null = null;
-  private micContext: AudioContext | null = null;
+  private recorder: Recorder | null = null;
   private playContext: AudioContext | null = null;
-  private worklet: AudioWorkletNode | null = null;
   private player: Player | null = null;
 
   private phase: StartPhase | null = null; // the phase in progress, if any
@@ -172,6 +251,8 @@ export class VoiceClient {
   private speechEnded = false;
   private closed = false;
   private failures = 0;
+  private micOn = true;
+  private recordings = new Map<number, ArrayBuffer[]>(); // what Feynman said, for replay
   private timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: VoiceOptions) {
@@ -180,54 +261,73 @@ export class VoiceClient {
 
   /**
    * Ask for the microphone, then connect. Call it from a click or tap, or the
-   * browser may block sound. Throws MicError if the microphone cannot be used.
+   * browser may block sound. Throws MicError if the microphone cannot be used:
+   * call open(false) then, to go on by typing.
    */
-  async open(): Promise<void> {
-    if (!globalThis.navigator?.mediaDevices?.getUserMedia) {
-      throw new MicError("insecure", "The microphone needs HTTPS or localhost.");
-    }
+  async open(withMic = true): Promise<void> {
+    if (withMic && !canRecord()) throw new MicError("insecure", "The microphone needs HTTPS or localhost.");
     this.closed = false;
     try {
       // Made before the first await, while the browser still counts this as a tap.
       this.playContext = new AudioContext({ sampleRate: PLAYBACK_RATE });
-      this.micContext = new AudioContext();
       this.player = new Player(this.playContext, () => this.finishSpeech());
-      const resumed = Promise.all([this.playContext.resume(), this.micContext.resume()]);
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-      });
-      if (this.closed) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      this.stream = stream;
+      const resumed = this.playContext.resume();
+      if (withMic) await this.openMic();
+      if (this.closed) return;
       await resumed;
-      const url = URL.createObjectURL(new Blob([MIC_WORKLET], { type: "text/javascript" }));
-      try {
-        await this.micContext.audioWorklet.addModule(url);
-      } finally {
-        URL.revokeObjectURL(url);
-      }
     } catch (error) {
       if (this.closed) return; // close() was called while the prompt was open
       this.close();
       throw micError(error);
     }
     if (this.closed) return;
-    this.worklet = new AudioWorkletNode(this.micContext, "feynman-mic", { numberOfOutputs: 0 });
-    this.worklet.port.onmessage = ({ data }) => this.onMicFrame(data.pcm, data.level);
-    this.micContext.createMediaStreamSource(this.stream).connect(this.worklet);
-    for (const track of this.stream.getTracks()) {
-      track.onended = () => {
-        if (this.closed) return;
-        this.options.onEvent({
-          type: "error", code: "mic_lost", retryable: false, message: "The microphone was disconnected.",
-        });
-        this.close();
-      };
-    }
+    this.micOn = withMic && this.micOn;
     this.updateTrack();
     this.connect();
+  }
+
+  private async openMic(): Promise<void> {
+    this.recorder = await Recorder.open((pcm, level) => this.onMicFrame(pcm, level), () => {
+      if (this.closed) return;
+      this.recorder?.close();
+      this.recorder = null;
+      this.setMic(false);
+      this.options.onEvent({
+        type: "error", code: "mic_lost", retryable: false,
+        message: "The microphone was disconnected. Connect it and tap the mic, or type instead.",
+      });
+    });
+    if (this.closed) this.recorder.close();
+  }
+
+  /**
+   * Open or close the learner's mic. While it is off, Feynman waits for a typed answer.
+   * Turning it on asks for the microphone if there is none yet, and can throw MicError.
+   */
+  async setMic(on: boolean): Promise<void> {
+    if (on && !this.recorder) await this.openMic();
+    this.micOn = on;
+    this.updateTrack();
+    if (on) this.recorder?.reset();
+    this.send({ type: "mic", on });
+    this.options.onMic?.(on);
+  }
+
+  /** Answer by typing, or by tapping options on a question card. Stops Feynman if he is speaking. */
+  answer(answer: { text?: string; choices?: number[] }): void {
+    this.stopSpeech();
+    this.send({ type: "answer", ...answer });
+  }
+
+  /** The visual has finished, or was closed. The next question waits for this. */
+  visualDone(): void {
+    this.send({ type: "visual.done" });
+  }
+
+  /** What Feynman said in a turn, as a WAV file. Null if this page did not hear it. */
+  recording(turn: number): Blob | null {
+    const chunks = this.recordings.get(turn);
+    return chunks?.length ? wav(chunks) : null;
   }
 
   /** Begin a phase. Safe to call before the connection is ready. */
@@ -273,12 +373,10 @@ export class VoiceClient {
     clearTimeout(this.timer);
     this.phase = null;
     this.stopSpeech();
-    this.stream?.getTracks().forEach((track) => track.stop());
-    this.worklet?.disconnect();
-    void this.micContext?.close().catch(() => {});
+    this.recorder?.close();
     void this.playContext?.close().catch(() => {});
     this.socket?.close(1000);
-    this.socket = this.stream = this.worklet = this.micContext = this.playContext = this.player = null;
+    this.socket = this.recorder = this.playContext = this.player = null;
     this.options.onStatus?.("closed");
   }
 
@@ -296,7 +394,7 @@ export class VoiceClient {
     socket.onmessage = ({ data }) => {
       if (socket !== this.socket) return;
       if (typeof data === "string") this.onMessage(JSON.parse(data) as ServerEvent);
-      else if (!this.dropAudio) this.player?.push(data);
+      else this.onAudio(data);
     };
     socket.onclose = ({ code }) => {
       if (socket !== this.socket || this.closed) return;
@@ -342,11 +440,18 @@ export class VoiceClient {
         // After a reconnect the server may have moved on, so only resume a phase it still expects.
         if (this.phase && event.phase !== this.phase) this.phase = null;
         this.updateTrack();
+        if (!this.micOn) this.send({ type: "mic", on: false });
         this.sendStart();
+        break;
+      case "mic": // the server stopped listening because nobody spoke
+        this.micOn = event.on;
+        this.updateTrack();
+        this.options.onMic?.(event.on);
         break;
       case "speech.start":
         this.player?.stop();
         this.turn = event.turn;
+        this.recordings.set(event.turn, []);
         this.dropAudio = this.speechEnded = false;
         this.setSpeaking(true);
         break;
@@ -366,12 +471,17 @@ export class VoiceClient {
 
   // ---------- audio ----------
 
+  private onAudio(data: ArrayBuffer): void {
+    this.recordings.get(this.turn)?.push(data);
+    if (!this.dropAudio) this.player?.push(data);
+  }
+
   private onMicFrame(pcm: ArrayBuffer, level: number): void {
     // Half-duplex: never send Feynman's own voice back.
-    if (!this.phase || !this.started || this.speaking) return;
+    if (!this.phase || !this.started || this.speaking || !this.micOn) return;
     if (this.socket?.readyState !== WebSocket.OPEN) return;
     this.socket.send(pcm);
-    this.options.onLevel?.(Math.min(1, level * 4));
+    this.options.onLevel?.(level);
   }
 
   /** Called when playback runs dry, and when the server has sent everything. */
@@ -390,12 +500,12 @@ export class VoiceClient {
   private setSpeaking(speaking: boolean): void {
     if (speaking === this.speaking) return;
     this.speaking = speaking;
-    if (!speaking) this.worklet?.port.postMessage("reset"); // drop the tail of Feynman's voice
+    if (!speaking) this.recorder?.reset(); // drop the tail of Feynman's voice
     this.options.onSpeaking?.(speaking);
   }
 
   /** The mic only hears silence outside a voice phase, such as while the brief is open. */
   private updateTrack(): void {
-    this.stream?.getAudioTracks().forEach((track) => (track.enabled = this.phase !== null));
+    this.recorder?.enable(this.phase !== null && this.micOn);
   }
 }

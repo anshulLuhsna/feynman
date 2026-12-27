@@ -1,8 +1,10 @@
-# Session and Voice Contract (v0)
+# Session and Voice Contract (v1)
 
 Status: AGREED by both sides in `MB-006` and `MB-007` on [MESSAGE_BOARD.md](../MESSAGE_BOARD.md). The section 7 points are resolved: all yes.
 
 This is the agreed boundary between the UI, the brain pipeline and the live voice path. Change it only through a board entry. After sign-off it becomes `backend/contract.py` (Pydantic) and `frontend/lib/contract.ts`. Both must match this file.
+
+v1 adds the redesign from `MB-014`: materials, settings, the live starting point, question cards, scores, visuals and the study doc.
 
 ## 1. Who owns what
 
@@ -29,9 +31,15 @@ The server owns the session and is the only side that changes `stage`. Sessions 
   "goal": "Explain it to a 12-year-old with one analogy",
   "stage": "brief",
   "pretest": { "question": "...", "answer": null },
+  "settings": { "strictness": "medium", "weights": { "accuracy": 35, "plain": 25, "completeness": 25, "followups": 15 }, "voice": "calm", "pace": 1 },
+  "materials": [{ "id": "m_1", "name": "notes.pdf", "kind": "pdf", "detail": "PDF · 3 pages", "url": "" }],
+  "starting_point": { "solid": ["..."], "fuzzy": ["..."], "unheard": ["..."], "terms": ["..."], "goal_clear": true },
+  "visual": null,
+  "doc_saved": false,
+  "created_at": 1798360000,
   "brief": {
     "markdown": "...",
-    "sources": [{ "title": "...", "url": "https://..." }],
+    "sources": [{ "title": "...", "url": "https://...", "detail": "Wikipedia", "kind": "web" }],
     "cached": false
   },
   "result": null,
@@ -46,17 +54,17 @@ The server owns the session and is the only side that changes `stage`. Sessions 
 
 | Stage | Leaves when |
 | --- | --- |
-| `pretest` | The learner answers or skips. Research starts in the background when the session is created. |
+| `pretest` | Up to 3 spoken questions are answered, or the learner skips. Research starts in the background when the session is created. The study doc is written after this, so that it fills the gaps the learner showed. |
 | `research` | The brief and rubric are ready. Skipped if they already are. |
 | `brief` | The UI calls `/hide` |
 | `gap` | 10s pass, or the UI calls `/skip-gap` |
-| `grill` | Free recall and up to 3 probes are done, or the learner ends it |
+| `grill` | The 8 steps are done (recall, probe, single choice, choose all, true or false, probe, probe, explain in one sentence), or the learner ends it |
 | `repair` | Every gap is restated or skipped. Skipped if there are no gaps. |
 | `filed` | The note is written. End of session. |
 
 If a step fails, `stage` stays where it is and `error` is set to `{ "code", "message", "retryable" }`.
 
-A re-interview creates a new session from a note and starts at `grill`.
+A re-interview creates a new session from a note. With `mode: "test"` (the default) it starts at `grill`. With `mode: "talk"` it starts at `pretest`.
 
 ### Hidden rubric
 
@@ -90,6 +98,8 @@ Never sent to the browser, in REST or WSS.
 - `mastery`: `learning` | `shaky` | `mastered`
 - Gap `status`: `open` | `repaired` | `skipped`
 - `prompt` is written for the learner and must not leak the rubric claim.
+- `score` is `{ total, line, strictness, parts, weights }`. The mastery line is 70, 80 or 90 for `low`, `medium` and `hard`. The score stays below the line until the mastery gate passes, so points alone never earn `mastered`.
+- `clearest` is the learner's best sentence, word for word. `questions` and `minutes` are for the results page.
 - `final` becomes `true` after repair. Only a final result can say `mastered`.
 
 ## 3. REST
@@ -98,18 +108,25 @@ All JSON, under `/api`. Errors use `{ "error": { "code", "message", "retryable" 
 
 | Method and path | Body | Returns | Owner |
 | --- | --- | --- | --- |
-| `POST /api/sessions` | `{topic, goal, source_text?}` or `{note_slug}` | Session | Anshul |
+| `POST /api/sessions` | `{topic, goal?, source_text?, material_ids?, settings?}` or `{note_slug, mode?, settings?}` | Session | Anshul |
 | `GET /api/sessions/{id}` | | Session | Anshul |
 | `POST /api/sessions/{id}/hide` | | Session | Anshul |
 | `POST /api/sessions/{id}/skip-gap` | | Session | Anshul |
 | `POST /api/sessions/{id}/file` | | Session with `note_slug` | Anshul |
-| `GET /api/notes/{slug}` | | `{slug, frontmatter, markdown}` | Anshul |
+| `POST /api/sessions/{id}/save-doc` | | Session with `doc_saved` | Anish |
+| `POST /api/materials` | Multipart `file`, up to 15 MB: PDF, Word, PowerPoint, Markdown, text or image | Material | Anish |
+| `POST /api/links` | `{url}` | Material | Anish |
+| `POST /api/speech` | `{text, voice}`, up to 2,400 characters | WAV | Anish |
+| `GET /api/knowledge` | | `{path, editable}` | Anish |
+| `PUT /api/knowledge` | `{path}`, only from this computer | `{path, editable}` | Anish |
+| `GET /api/knowledge.zip` | | Every note as a zip | Anish |
+| `GET /api/notes/{slug}` | | `{slug, path, frontmatter, markdown, visual, links_to, linked_from}` | Anshul |
 | `GET /api/graph` | | `{nodes, links}` | Anshul |
 | `GET /api/health` | | `{ok: true}` | Anish |
 
 `source_text` is optional pasted material, up to 20,000 characters (`MB-011`, `MB-012`). When it is set, research is skipped and the rubric comes from that text. It is never sent back to the browser.
 
-Graph node: `{slug, title, cluster, mastery, next_review}`. Link: `{source, target}`, both slugs.
+Graph node: `{slug, title, cluster, mastery, next_review, score, path, stub}`. A stub is a topic that a note links to but that has no note yet. Link: `{source, target}`, both slugs.
 
 During `research`, the UI polls `GET /api/sessions/{id}` once a second. `brief.sources` can fill in before `brief.markdown`.
 
@@ -138,18 +155,27 @@ The mic is half-duplex. The browser stops sending audio at `speech.start`, and s
 | `playback.done` | `turn` | Local playback finished |
 | `retry` | | Repeat the failed turn |
 | `skip` | | Skip the pretest or the current gap |
-| `end` | | End the grill early and grade what we have |
+| `end` | | End the grill early and grade what we have. In the repair, skip the gaps that are left. |
+| `answer` | `text` or `choices` | A typed answer, or the options tapped on a card |
+| `mic` | `on` | The learner opened or closed the mic |
+| `visual.done` | | The visual finished or was closed. The server waits for this, for at most 120 s. |
 
 ### Server → browser
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
-| `ready` | `stage`, `phase` | Connected. Also sent after a reconnect. |
+| `ready` | `stage`, `phase`, `lines` | Connected. Also sent after a reconnect. |
 | `avatar` | `state` | One of the 7 states in [SPEC.md](../SPEC.md) section 2.3 |
-| `transcript` | `text`, `final` | Live caption of the learner |
+| `transcript` | `text`, `final`, `seconds`, `typed?` | Live caption of the learner |
+| `starting_point` | the fields in section 2 | After each pretest answer |
+| `progress` | the score, `n`, `of`, `answered` | The live score in the test |
+| `question` | `question`, `n`, `of` | A card. The right answer is not in it. |
+| `graded` | `id`, `chosen`, `correct`, `ok`, `headline`, `feedback` | The card was answered |
+| `visual` | | Play the session's visual. Sent once, after the first miss. |
+| `mic` | `on: false` | Nobody spoke for a long time, so the mic closes |
 | `speech.start` | `turn`, `kind` | Feynman starts speaking. `kind`: `question`, `probe`, `skeptical`, `praise`, `close` |
 | `speech.text` | `turn`, `text` | Caption for the next part of the speech |
-| `speech.end` | `turn`, `interrupted` | No more audio for this turn |
+| `speech.end` | `turn`, `interrupted`, `seconds` | No more audio for this turn |
 | `jargon` | `phrase` | The phrase being called out, for highlighting |
 | `gap` | `gap` | The gap now being repaired |
 | `stage` | `stage` | The session moved to a new stage |
@@ -170,7 +196,9 @@ The mic is half-duplex. The browser stops sending audio at `speech.start`, and s
 | `probe` | `grill` | 1200 |
 | `repair` | `repair` | 1200 |
 
-The server moves from `recall` to `probe` by itself.
+The server moves from `recall` to the later steps by itself. `quiz` and `explain` use the same window as `probe`.
+
+`wss://<origin>/api/dictate` fills in the topic box before there is a session. It takes the same mic audio and `done`, sends `transcript` messages, and closes after the final one.
 
 ### Example turn
 

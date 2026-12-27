@@ -85,6 +85,10 @@ def script():
     return Response(js, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
 
+# The built UI also answers at "/", so this page has to come first.
+main.app.router.routes.sort(key=lambda route: getattr(route, "endpoint", None) not in (page, script))
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Voice client test page")
     ap.add_argument("--port", type=int, default=4243)

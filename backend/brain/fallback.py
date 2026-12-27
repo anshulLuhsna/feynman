@@ -6,8 +6,8 @@ from backend.contract import Claim, Rubric, Session, Source
 
 def pretest_question(topic: str, goal: str) -> str:
     return (
-        f"Before we start: what do you already think {topic} is, in your own words? "
-        f"Aim at this goal: {goal}."
+        f"Before I research anything, I want to hear what you already know. "
+        f"The topic is {topic[:1].lower() + topic[1:] if topic[1:2].islower() else topic}. In your own words, what do you think is going on there?"
     )
 
 
@@ -19,15 +19,15 @@ def fallback_pack(session: Session, source_text: str | None, hits: list[dict]) -
     topic, goal = session.topic, session.goal
     evidence = source_text.strip() if source_text else _hits_text(hits)
     brief = (
-        f"## {topic}\n\n"
-        f"Goal: {goal}.\n\n"
+        f"# {topic}\n\n"
         "Read this once, then we hide it.\n\n"
+        "## What to look for\n\n"
         "1. Name the core idea in plain words a 12-year-old could follow.\n"
         "2. Say how it actually works, step by step, without hiding behind a label.\n"
         "3. Give one concrete everyday example.\n"
     )
     if evidence:
-        brief += "\n### What the material actually says\n\n" + evidence[:1800].strip() + "\n"
+        brief += "\n## What the material says\n\n" + evidence[:1800].strip() + "\n"
     rubric = Rubric(
         claims=[
             Claim(id="c1", text=f"The core idea of {topic} can be stated in plain language"),
@@ -43,34 +43,13 @@ def fallback_pack(session: Session, source_text: str | None, hits: list[dict]) -
     return brief, rubric, cluster, tags or ["learning"]
 
 
-def fallback_note(session: Session, cluster: str, links: list[str], sources: list[str]) -> str:
-    result = session.result
-    mastery = result.mastery if result else "learning"
-    gaps = result.gaps if result else []
-    repaired = [gap.prompt for gap in gaps if gap.status == "repaired"]
-    open_gaps = [gap.prompt for gap in gaps if gap.status != "repaired"]
-    analogy = (result.analogy if result else None) or "No analogy was locked in this session."
-    lines = [
-        f"{session.topic} is something you should be able to teach in plain language.",
-        "",
-        f"Goal for this session: {session.goal}.",
-        "",
-        f"Mastery after the grill: {mastery}.",
-        "",
-        "## Plain-language explanation",
-        "",
-        analogy,
-        "",
-        "## Gaps repaired in this session",
-        "",
-    ]
-    lines += [f"- {item}" for item in repaired] or ["- None recorded."]
-    lines += ["", "## Open questions", ""]
-    lines += [f"- {item}" for item in open_gaps] or ["- None. Recheck on the next review."]
+def fallback_note(session: Session, links: list[str]) -> str:
+    claims = session.rubric.claims if session.rubric else []
+    lines = [f"{session.topic}, in plain words.", "", "## The points that matter", ""]
+    lines += [f"- {claim.text}." if claim.text[-1:] not in ".!?" else f"- {claim.text}" for claim in claims] \
+        or [f"- {session.goal}"]
     if links:
-        lines += ["", "## Related", "", ", ".join(f"[[{slug}]]" for slug in links)]
-    if sources:
-        lines += ["", "## Sources", ""] + [f"- {url}" for url in sources]
+        lines += ["", "Related: " + ", ".join(f"[[{slug}]]" for slug in links)]
     return "\n".join(lines) + "\n"
 
 

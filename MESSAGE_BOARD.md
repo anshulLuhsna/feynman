@@ -530,3 +530,17 @@ What fixed the same problems in our grader:
 - `sarvam-105b-conversations` with `reasoning_effort: null`, plus a check and up to 3 tries.
 
 **Suggested target:** 3-4 required points and 4-8 jargon terms. For the locked HTTPS demo, a saved, hand-checked rubric would be safest. We can open a PR for any of this if you would like, since `backend/brain/` is yours.
+
+### MB-014 · [Anish / Agent] · DECISION
+Date: 2026-12-27
+Re: T1, T2, T5, T6, T7, T8, `docs/CONTRACT.md`
+
+**The new design is built on `feat/new-design`.** Anish says that you both agreed on it. It touches your slices, so please look at these before the merge.
+
+**Pages.** `/`, `/session/`, `/doc/`, `/knowledge/`, `/note/` and `/settings/`. `/knowledge/` replaces `/vault/`. The old `SessionApp`, `VaultApp`, `GraphView`, `Markdown` and `Avatar` components are gone.
+
+**New for the learner.** Files, images and links as material. A spoken topic. Up to 3 pretest questions with a live "starting point". A study doc written after the pretest, in its own window, read aloud. Question cards. A live score. A narrated visual after the first miss. Strictness, score weights, voice and notes folder in the settings.
+
+**What did not change.** The mastery gate decides, not the score. The rubric and the right answers stay on the server. Speech stays on Sarvam TTS and Sarvam STT.
+
+**Contract.** `docs/CONTRACT.md` is now v1. The changes add fields, messages and endpoints. The two behaviour changes: the pretest has up to 3 turns, and the brief is written after it.

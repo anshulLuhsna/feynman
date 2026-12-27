@@ -45,6 +45,8 @@ $("start").onclick = async () => {
       window.events.push({ ...e, at: performance.now() });
       if (e.type === "avatar") { $("avatar").textContent = e.state; $("done").disabled = e.state !== "listening"; if (e.state !== "listening") $("level").value = 0; }
       else if (e.type === "transcript" || e.type === "speech.text") $("caption").textContent = e.text;
+      else if (e.type === "question") $("caption").textContent = [e.question.prompt, ...e.question.options.map((o, i) => `${"ABCD"[i]}: ${o}`)].join(" · ");
+      if (e.type === "visual") voice.visualDone(); // there is no picture here
       if (e.type === "error") $("caption").textContent = e.message;
       $("retry").disabled = !(e.type === "error" && e.retryable);
       if (e.type !== "transcript" || e.final) log(JSON.stringify(e).slice(0, 600));

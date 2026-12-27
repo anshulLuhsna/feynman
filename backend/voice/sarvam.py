@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator
 from contextlib import suppress
 from urllib.parse import urlencode
 
+import httpx
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
@@ -20,10 +21,14 @@ log = logging.getLogger(__name__)
 
 STT_URL = os.getenv("SARVAM_STT_URL", "wss://api.sarvam.ai/speech-to-text-realtime/ws")
 TTS_URL = os.getenv("SARVAM_TTS_URL", "wss://api.sarvam.ai/text-to-speech/ws")
-SPEAKER = "aparna_en_edtech"
+TTS_REST = os.getenv("SARVAM_TTS_REST_URL", "https://api.sarvam.ai/text-to-speech")
+TTS_MODEL = "bulbul:v4-flash"
+VOICES = {"calm": "aparna_en_edtech", "warm": "shubh_en_narration_gentle", "bright": "simran_en_edtech",
+          "steady": "kalpit_en_edtech"}
 OUT_RATE = 24000
 
-SILENCE_MS = {"pretest": 1200, "recall": 2200, "probe": 1200, "repair": 1200}
+SILENCE_MS = {"topic": 1500, "pretest": 1200, "recall": 2200, "probe": 1200, "quiz": 1200, "explain": 1200,
+              "repair": 1200}
 FRAME_MS = 100
 SILENT_FRAME = b"\0" * 3200  # 100 ms of 16 kHz PCM
 
@@ -36,6 +41,16 @@ class SpeechError(Exception):
     pass
 
 
+async def narrate(text: str, voice: str) -> bytes:
+    """One finished WAV, for reading a doc aloud. Live turns stream over the WebSocket instead."""
+    async with httpx.AsyncClient(timeout=40) as client:
+        reply = await client.post(TTS_REST, headers={"api-subscription-key": os.getenv("SARVAM_API_KEY", "")}, json={
+            "text": text, "language_code": "en-IN", "speaker": VOICES[voice], "model": TTS_MODEL,
+            "speech_sample_rate": OUT_RATE})
+        reply.raise_for_status()
+        return base64.b64decode(reply.json()["audios"][0])
+
+
 def _connect(url: str, params: dict):
     key = os.getenv("SARVAM_API_KEY", "")
     return connect(f"{url}?{urlencode(params)}", additional_headers={"api-subscription-key": key},
@@ -43,15 +58,16 @@ def _connect(url: str, params: dict):
 
 
 class SarvamSpeech:
-    def __init__(self) -> None:
+    def __init__(self, voice: str = "calm", pace: float = 1.0) -> None:
+        self.speaker, self.pace = VOICES[voice], pace
         self._next_voice: asyncio.Task[ClientConnection] | None = None
 
     # ---------- text to speech ----------
 
     async def _open_voice(self) -> ClientConnection:
-        ws = await _connect(TTS_URL, {"model": "bulbul:v4-flash", "send_completion_event": "true"})
+        ws = await _connect(TTS_URL, {"model": TTS_MODEL, "send_completion_event": "true"})
         await ws.send(json.dumps({"type": "config", "data": {
-            "language_code": "en-IN", "speaker": SPEAKER, "output_audio_codec": "linear16",
+            "language_code": "en-IN", "speaker": self.speaker, "pace": self.pace, "output_audio_codec": "linear16",
             "speech_sample_rate": OUT_RATE, "min_buffer_size": 30}}))
         return ws
 

@@ -1,5 +1,5 @@
-import { SessionApp } from "@/components/SessionApp";
+import { Home } from "@/components/Home";
 
-export default function HomePage() {
-  return <SessionApp />;
+export default function Page() {
+  return <Home />;
 }

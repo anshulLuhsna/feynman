@@ -1,30 +1,23 @@
 // Voice WebSocket messages. Must match docs/CONTRACT.md section 4.
 
-export type Stage = "pretest" | "research" | "brief" | "gap" | "grill" | "repair" | "filed";
+import type { AvatarState, Gap, Graded, Line, Progress, Question, Result, Stage, StartingPoint } from "../contract";
+
 export type StartPhase = "pretest" | "recall" | "repair";
-export type AvatarState =
-  | "idle" | "listening" | "thinking" | "skeptical" | "probing" | "impressed" | "mastered";
 export type SpeechKind = "question" | "probe" | "skeptical" | "praise" | "close";
 
-export type Gap = { id: string; prompt: string; status: "open" | "repaired" | "skipped" };
-
-export type Result = {
-  mastery: "learning" | "shaky" | "mastered";
-  final: boolean;
-  covered: string[];
-  gaps: Gap[];
-  jargon_events: { phrase: string; resolved: boolean }[];
-  analogy: string | null;
-  transcript: { role: "learner" | "feynman"; phase: string; text: string }[];
-};
-
 export type ServerEvent =
-  | { type: "ready"; stage: Stage; phase: StartPhase | null }
+  | { type: "ready"; stage: Stage; phase: StartPhase | null; lines: Line[] }
   | { type: "avatar"; state: AvatarState }
-  | { type: "transcript"; text: string; final: boolean }
+  | { type: "transcript"; text: string; final: boolean; seconds: number; typed?: boolean }
   | { type: "speech.start"; turn: number; kind: SpeechKind }
   | { type: "speech.text"; turn: number; text: string }
-  | { type: "speech.end"; turn: number; interrupted: boolean }
+  | { type: "speech.end"; turn: number; interrupted: boolean; seconds: number }
+  | ({ type: "starting_point" } & StartingPoint)
+  | ({ type: "progress" } & Progress)
+  | { type: "question"; question: Question; n: number; of: number }
+  | ({ type: "graded" } & Graded)
+  | { type: "visual" }
+  | { type: "mic"; on: boolean }
   | { type: "jargon"; phrase: string }
   | { type: "gap"; gap: Gap }
   | { type: "stage"; stage: Stage }
@@ -47,4 +40,6 @@ export type VoiceOptions = {
   onSpeaking?: (speaking: boolean) => void;
   /** Mic loudness from 0 to 1, about 10 times a second while the learner's turn is open. */
   onLevel?: (level: number) => void;
+  /** Whether the learner's turn is open to the mic. Off means they are typing, or audio is playing. */
+  onMic?: (on: boolean) => void;
 };

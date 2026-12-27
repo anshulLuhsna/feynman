@@ -79,7 +79,7 @@ Input: topic string, goal string (what "good" looks like for this learner).
 Feynman:
 
 - Restates the topic and goal in one sentence.
-- Asks 1-2 pretest prediction questions to activate schema.
+- Asks up to 3 pretest questions to activate schema, and sorts the answers into solid, fuzzy and not yet heard (`MB-014`).
 - Stores the learner's predictions. These are later compared with the grill.
 
 Avatar: `idle` -> `listening` -> `thinking` -> `probing`.
@@ -104,6 +104,8 @@ Feynman:
 - Opens the mic for continuous voice. Uses patient endpointing so a thinking pause does not cut the learner off.
 - Starts with cold Free Recall: "Explain it to me from scratch. No notes."
 - Grades the transcript against the hidden rubric.
+- Mixes in question cards (one choice, choose all, true or false, one sentence) that can be answered by voice, by tap or by typing (`MB-014`).
+- Shows a live score out of 100 against a mastery line set by strictness: 70, 80 or 90. The mastery gate still decides.
 - Asks short-answer probes tuned to about a 15% error rate: hard enough to expose gaps, easy enough to keep the learner talking.
 - On jargon or hand-waving, enters `skeptical` and asks for a plain restatement.
 - On a miss, asks the learner to self-correct before revealing the answer.

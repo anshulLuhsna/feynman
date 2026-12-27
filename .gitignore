@@ -12,3 +12,7 @@ __pycache__/
 node_modules/
 .next/
 frontend/out/
+.feynman.json
+
+# TypeScript build cache
+frontend/tsconfig.tsbuildinfo

@@ -20,9 +20,9 @@ After the interview, Feynman writes an Obsidian-compatible Markdown note with `[
 
 The session is a 4-stage active-recall loop:
 
-1. **Scope and pretest.** You paste a topic and a goal. Feynman asks 1-2 prediction questions so you activate what you already think you know.
+1. **Scope and pretest.** You say or type a topic, and can add files, images or links. Feynman asks up to 3 questions so you activate what you already think you know.
 2. **Research and brief.** Live web research via Exa produces a focused reading brief. The brief is then hidden. You get a ~10 second Gap Effect pause to consolidate.
-3. **Open-mic Feynman grill.** The avatar interviews you by voice. You explain the topic from memory. Feynman probes gaps, calls out jargon, and waits for you to self-correct before it reveals an answer.
+3. **Open-mic Feynman grill.** The avatar interviews you by voice. You explain the topic from memory. Feynman probes gaps, calls out jargon, and waits for you to self-correct before it reveals an answer. Quick question cards and a live score show how close you are to the mastery line.
 4. **Repair, file, and graph.** Feynman re-shows only the missed gaps, writes a Markdown note into `knowledge/`, auto-clusters it, and renders the live graph. Spaced re-interview is scheduled at 1 day, 7 days, and 21 days.
 
 Full product rules live in [SPEC.md](SPEC.md). System design and hosting live in [ARCHITECTURE_AND_DEPLOY.md](ARCHITECTURE_AND_DEPLOY.md).

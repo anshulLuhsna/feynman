@@ -57,6 +57,8 @@ def play(ws, stop, on_event=lambda e: None):
         on_event(e)
         if e["type"] == "speech.end" and not e["interrupted"]:
             ws.send_json({"type": "playback.done", "turn": e["turn"]})
+        if e["type"] == "visual":
+            ws.send_json({"type": "visual.done"})
         if stop(e):
             return events
 
@@ -79,10 +81,12 @@ def test_full_session(client):
     sid = new(client)
     with voice(client, sid) as ws:
         ready = ws.receive_json()
-        assert ready == {"type": "ready", "stage": "pretest", "phase": "pretest"}
+        assert ready == {"type": "ready", "stage": "pretest", "phase": "pretest", "lines": []}
         ws.send_json({"type": "start", "phase": "pretest"})
-        play(ws, lambda e: e["type"] == "stage")
+        events = play(ws, lambda e: e["type"] == "stage")
+        assert len([e for e in events if e["type"] == "starting_point"]) == 3
         s = until(client, sid, "brief")
+        assert s["starting_point"]["solid"] and s["visual"]["scenes"]
         assert s["pretest"]["answer"] and s["brief"]["markdown"] and s["brief"]["sources"]
 
         assert client.post(f"/api/sessions/{sid}/hide").json()["stage"] == "gap"
@@ -90,7 +94,16 @@ def test_full_session(client):
         ws.send_json({"type": "start", "phase": "recall"})
         events = play(ws, stage_is("repair"))
         turns = [e for e in events if e["type"] == "speech.start"]
-        assert [t["kind"] for t in turns] == ["question", "skeptical", "probe", "probe"]
+        cards = [e for e in events if e["type"] == "question"]
+        assert [c["question"]["kind"] for c in cards] == ["single", "multi", "tf", "explain"]
+        assert all(set(c["question"]) == {"id", "kind", "prompt", "options"} for c in cards)  # no answers
+        graded = [e for e in events if e["type"] == "graded"]
+        assert [g["ok"] for g in graded] == [True, False, True, True]
+        assert graded[1]["chosen"] == [0, 3] and graded[1]["correct"] == [0, 2, 3]
+        assert [e["type"] for e in events].count("visual") == 1  # only after the miss
+        progress = [e for e in events if e["type"] == "progress"]
+        assert [p["n"] for p in progress] == sorted(p["n"] for p in progress)
+        assert all(p["total"] < p["line"] for p in progress)
         assert [t["turn"] for t in turns] == sorted({t["turn"] for t in turns})
         assert [e["phrase"] for e in events if e["type"] == "jargon"] == ["encryption"]
         assert {"listening", "thinking", "skeptical", "probing"} <= {e["state"] for e in events if e["type"] == "avatar"}
@@ -103,7 +116,7 @@ def test_full_session(client):
         ws.send_json({"type": "start", "phase": "repair"})
         events = play(ws, idle)
         result = [e for e in events if e["type"] == "result"][-1]["result"]
-        assert result["final"] and result["mastery"] == "mastered" and result["gaps"][0]["status"] == "repaired"
+        assert result["final"] and result["mastery"] == "mastered" and result["score"]["total"] >= 80 and result["gaps"][0]["status"] == "repaired"
 
     s = client.post(f"/api/sessions/{sid}/file").json()
     assert s["stage"] == "filed"
@@ -156,7 +169,7 @@ def test_skip_pretest_and_gap(client):
         contract.get(sid).result = client.portal.call(script.grade, contract.get(sid))
         contract.get(sid).stage = "repair"
         ws.send_json({"type": "start", "phase": "repair"})
-        play(ws, lambda e: e["type"] == "speech.text")
+        play(ws, lambda e: e["type"] == "speech.start" and e["turn"] == 3)  # after the pretest and "a couple of gaps"
         ws.send_json({"type": "skip"})
         result = [e for e in play(ws, idle) if e["type"] == "result"][-1]["result"]
         assert result["final"] and result["mastery"] == "shaky" and result["gaps"][0]["status"] == "skipped"
@@ -235,3 +248,78 @@ def test_closing_line_only_praises_mastery():
     from backend.voice.engine import CLOSING
     assert set(CLOSING) == set(get_args(contract.Result.model_fields["mastery"].annotation))
     assert [m for m, (avatar, _) in CLOSING.items() if avatar in ("impressed", "mastered")] == ["mastered"]
+
+
+def test_typed_and_tapped_answers(client, monkeypatch):
+    async def silent(self, phase, audio, done):
+        await __import__("asyncio").sleep(60)
+        yield "", True
+
+    monkeypatch.setattr(MockSpeech, "listen", silent)
+    sid = to_grill(client)
+    with voice(client, sid) as ws:
+        ws.receive_json()
+        ws.send_json({"type": "mic", "on": False})
+        ws.send_json({"type": "start", "phase": "recall"})
+
+        def answer(e):
+            if e["type"] == "avatar" and e["state"] == "listening":
+                if card and card[-1]["kind"] != "explain":
+                    ws.send_json({"type": "answer", "choices": [1]})
+                else:
+                    ws.send_json({"type": "answer", "text": "Strangers can carry the box, not open it."})
+            elif e["type"] == "question":
+                card.append(e["question"])
+            elif e["type"] == "graded":
+                card.append({"kind": "explain"})  # the probes after a card are typed too
+
+        card = []
+        events = play(ws, stage_is("repair"), answer)
+    chosen = {e["id"]: (e["chosen"], e["ok"]) for e in events if e["type"] == "graded"}
+    assert chosen["q_single"] == ([1], True) and chosen["q_multi"] == ([1], False) and chosen["q_tf"] == ([1], True)
+    assert all(e["typed"] for e in events if e["type"] == "transcript")
+
+
+def test_only_a_topic_is_needed(client):
+    s = client.get(f"/api/sessions/{new(client, topic='Tides')}").json()
+    assert s["goal"] and s["settings"]["strictness"] == "medium"
+    bad = {"topic": "Tides", "settings": {"weights": {"accuracy": 90, "plain": 25, "completeness": 25, "followups": 15}}}
+    assert client.post("/api/sessions", json=bad).status_code == 422
+
+
+def test_talking_a_note_through_starts_at_the_pretest(client):
+    sid = client.post("/api/sessions", json={"note_slug": "dns", "mode": "talk"}).json()["id"]
+    assert client.get(f"/api/sessions/{sid}").json()["stage"] == "pretest"
+
+
+def test_save_doc_then_export(client):
+    sid = new(client)
+    assert client.post(f"/api/sessions/{sid}/save-doc").status_code == 409
+    contract.set_stage(contract.get(sid), "research")
+    until(client, sid, "brief")
+    s = client.post(f"/api/sessions/{sid}/save-doc").json()
+    assert s["doc_saved"] and client.get(f"/api/notes/{s['note_slug']}").status_code == 200
+    import io
+    import zipfile
+    names = zipfile.ZipFile(io.BytesIO(client.get("/api/knowledge.zip").content)).namelist()
+    assert f"knowledge/networking/{s['note_slug']}.md" in names
+
+
+def test_the_folder_cannot_be_moved_from_another_host(client):
+    body = {"path": "/tmp/x"}
+    assert client.put("/api/knowledge", json=body, headers={"host": "feynman.example.com"}).status_code == 403
+    assert client.put("/api/knowledge", json=body, headers={"x-forwarded-for": "1.2.3.4"}).status_code == 403
+    assert client.put("/api/knowledge", json=body).status_code == 422  # not in the home folder
+
+
+def test_dictate(client):
+    with client.websocket_connect("/api/dictate") as ws:
+        while not (m := ws.receive_json())["final"]:
+            assert m["type"] == "transcript"
+        assert m["text"].startswith("How HTTPS")
+
+
+def test_speech_is_a_wav(client):
+    r = client.post("/api/speech", json={"text": "A locked box."})
+    assert r.headers["content-type"] == "audio/wav" and r.content[:4] == b"RIFF"
+    assert client.post("/api/speech", json={"text": "x" * 2401}).status_code == 422

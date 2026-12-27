@@ -1,6 +1,7 @@
 """Obsidian-compatible Markdown notes under KNOWLEDGE_DIR."""
 from __future__ import annotations
 
+import json
 import os
 import re
 from datetime import date, timedelta
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from backend.contract import Session
+from backend.contract import Visual
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 WIKI_RE = re.compile(r"\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]")
@@ -55,8 +56,41 @@ SEEDS = {
 }
 
 
+CHOICE = Path(__file__).resolve().parents[2] / ".feynman.json"  # the folder picked on the Settings page
+
+
+def _chosen() -> str:
+    try:
+        return str(json.loads(CHOICE.read_text(encoding="utf-8")).get("knowledge_dir") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def set_knowledge_dir(raw: str) -> Path:
+    """Point at another folder inside the home folder. Notes are not moved."""
+    path = Path(raw.strip()).expanduser()
+    if not raw.strip() or not path.is_absolute():
+        raise ValueError("Give a full path, such as ~/Feynman/knowledge.")
+    path = path.resolve()
+    if Path.home().resolve() not in path.parents:
+        raise ValueError("Choose a folder inside your home folder.")
+    if any(part.startswith(".") for part in path.relative_to(Path.home().resolve()).parts):
+        raise ValueError("Choose a folder that is not hidden.")
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        CHOICE.write_text(json.dumps({"knowledge_dir": str(path)}), encoding="utf-8")
+    except OSError:
+        raise ValueError("That folder could not be opened.") from None
+    return path
+
+
+def shown_dir() -> str:
+    path, home = str(knowledge_dir()), str(Path.home())
+    return "~" + path[len(home):] if path.startswith(home + os.sep) else path
+
+
 def knowledge_dir() -> Path:
-    raw = os.getenv("KNOWLEDGE_DIR", "knowledge").strip() or "knowledge"
+    raw = _chosen() or os.getenv("KNOWLEDGE_DIR", "knowledge").strip() or "knowledge"
     path = Path(raw)
     if not path.is_absolute():
         path = Path(__file__).resolve().parents[2] / path
@@ -102,18 +136,52 @@ def parse_note(text: str) -> tuple[dict, str]:
     return {}, text
 
 
+def _files() -> dict[str, Path]:
+    """Every note by slug. Notes sit in one folder per cluster, or at the top for older ones."""
+    root, found = knowledge_dir(), {}
+    for path in sorted(root.rglob("*.md")):
+        inside = path.relative_to(root)
+        if SLUG_RE.fullmatch(path.stem) and not any(part.startswith(".") for part in inside.parts) \
+                and root in path.resolve().parents:
+            found.setdefault(path.stem, path)
+    return found
+
+
 def note_path(slug: str) -> Path | None:
     safe = safe_slug(slug)
-    if safe is None:
-        return None
-    return knowledge_dir() / f"{safe}.md"
+    return _files().get(safe) if safe else None
+
+
+def relative_path(slug: str) -> str:
+    path = note_path(slug)
+    return path.relative_to(knowledge_dir()).as_posix() if path else ""
 
 
 def write_note(slug: str, meta: dict, body: str) -> None:
-    path = note_path(slug)
-    if path is None:
+    safe = safe_slug(slug)
+    if safe is None:
         raise ValueError("unsafe slug")
+    path = note_path(safe) or knowledge_dir() / slugify(str(meta.get("cluster") or "General")) / f"{safe}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(_frontmatter(meta) + body.rstrip() + "\n", encoding="utf-8")
+
+
+def _visual_path(slug: str) -> Path:
+    return knowledge_dir() / ".visuals" / f"{slug}.json"  # hidden, so Obsidian ignores it
+
+
+def write_visual(slug: str, visual: Visual | None) -> None:
+    if visual and safe_slug(slug):
+        path = _visual_path(slug)
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(visual.model_dump_json(), encoding="utf-8")
+
+
+def read_visual(slug: str) -> dict | None:
+    try:
+        return Visual.model_validate_json(_visual_path(slug).read_text(encoding="utf-8")).model_dump()
+    except (OSError, ValueError):
+        return None
 
 
 def read_raw(slug: str) -> tuple[dict, str] | None:
@@ -124,13 +192,24 @@ def read_raw(slug: str) -> tuple[dict, str] | None:
 
 
 def list_slugs() -> list[str]:
-    root = knowledge_dir()
-    slugs = []
-    for path in sorted(root.glob("*.md")):
-        slug = safe_slug(path.stem)
-        if slug:
-            slugs.append(slug)
-    return slugs
+    return list(_files())
+
+
+def tidy_body(markdown: str, existing: list[str], new_links: int = 3) -> str:
+    """Clean a model's note: no title, no sources, slug links only, and at most a few links to new topics."""
+    body = re.sub(r"\A\s*(---.*?---\s*)?(# .*\n+)?", "", markdown.replace("\r", ""), flags=re.S)
+    body = re.split(r"^#+ *(?:sources|references)\b", body, flags=re.M | re.I)[0]
+    allowed, fresh = set(existing) | set(list_slugs()), []
+
+    def link(match: re.Match) -> str:
+        slug = slugify(match[1])
+        if slug not in allowed and slug not in fresh:
+            if len(fresh) >= new_links:
+                return match[1]
+            fresh.append(slug)
+        return f"[[{slug}]]"
+
+    return WIKI_RE.sub(link, body).strip() + "\n"
 
 
 def ensure_seeds() -> None:
@@ -198,23 +277,11 @@ def next_review_for(mastery: str, previous: str | None = None) -> str:
     return (today + timedelta(days=1)).isoformat()
 
 
-def wiki_targets(markdown: str) -> list[str]:
+def wiki_targets(markdown: str, titles: dict[str, str]) -> list[str]:
+    """Linked slugs, in order. titles maps a lowercase note title to its slug."""
     found = []
-    titles = {}
-    for slug in list_slugs():
-        raw = read_raw(slug)
-        if raw:
-            titles[str(raw[0].get("title") or slug).strip().lower()] = slug
-            titles[slug] = slug
     for match in WIKI_RE.findall(markdown):
-        key = match.strip().lower()
-        slug = titles.get(key) or slugify(match)
+        slug = titles.get(match.strip().lower()) or slugify(match)
         if slug not in found:
             found.append(slug)
     return found
-
-
-def session_sources(session: Session) -> list[str]:
-    if session.brief and session.brief.sources:
-        return [source.url for source in session.brief.sources]
-    return []

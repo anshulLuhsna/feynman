@@ -1,15 +1,18 @@
 """Shared types and session store. Must match docs/CONTRACT.md."""
 import asyncio
 import secrets
+import time
 from collections.abc import Callable
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 Stage = Literal["pretest", "research", "brief", "gap", "grill", "repair", "filed"]
-Phase = Literal["pretest", "recall", "probe", "repair"]
+Phase = Literal["pretest", "recall", "probe", "quiz", "explain", "repair"]
 Mastery = Literal["learning", "shaky", "mastered"]
 Avatar = Literal["idle", "listening", "thinking", "skeptical", "probing", "impressed", "mastered"]
+Strictness = Literal["low", "medium", "hard"]
+Verdict = Literal["clear", "partial", "wrong", "stuck"]
 SpeechKind = Literal["question", "probe", "skeptical", "praise", "close"]
 
 
@@ -20,7 +23,81 @@ class Pretest(BaseModel):
 
 class Source(BaseModel):
     title: str
-    url: str
+    url: str = ""  # empty for an uploaded file
+    detail: str = ""  # shown after the title, such as "Wikipedia" or "Your upload · 18 pages"
+    kind: Literal["web", "upload", "link"] = "web"
+
+
+class Weights(BaseModel):
+    accuracy: int = Field(default=35, ge=0, le=100)
+    plain: int = Field(default=25, ge=0, le=100)
+    completeness: int = Field(default=25, ge=0, le=100)
+    followups: int = Field(default=15, ge=0, le=100)
+
+    @model_validator(mode="after")
+    def whole(self):
+        if self.accuracy + self.plain + self.completeness + self.followups != 100:
+            raise ValueError("The weights must add up to 100")
+        return self
+
+
+class Settings(BaseModel):
+    """Chosen on the Settings page and sent with each new session."""
+
+    strictness: Strictness = "medium"
+    weights: Weights = Field(default_factory=Weights)
+    voice: Literal["calm", "warm", "bright", "steady"] = "calm"
+    pace: float = Field(default=1.0, ge=0.5, le=2.0)
+
+
+class Material(BaseModel):
+    """Something the learner added: a file, an image or a link."""
+
+    id: str = Field(default_factory=lambda: "m_" + secrets.token_urlsafe(9))
+    name: str
+    kind: Literal["pdf", "text", "image", "link"]
+    detail: str
+    url: str = ""
+    text: str = Field(default="", exclude=True)
+
+
+class StartingPoint(BaseModel):
+    """What the learner already knows, as short topic labels. Never the answers."""
+
+    solid: list[str] = []
+    fuzzy: list[str] = []
+    unheard: list[str] = []
+    terms: list[str] = []  # words the learner used in the last answer without explaining them
+    goal_clear: bool = False
+
+
+class Scene(BaseModel):
+    title: str
+    before: str = ""
+    key: str  # the highlighted words of the caption
+    after: str = ""
+    focus: int = 0  # which label is lit, or which valley picture is shown
+
+
+class Visual(BaseModel):
+    kind: Literal["valley", "flow", "cycle"]
+    title: str
+    labels: list[str] = []
+    scenes: list[Scene]
+
+
+class Question(BaseModel):
+    """A question card. Only public() may reach the browser before it is answered."""
+
+    id: str
+    kind: Literal["single", "multi", "tf", "explain"]
+    prompt: str
+    options: list[str] = []
+    correct: list[int] = []
+    why: str = ""
+
+    def public(self) -> dict:
+        return self.model_dump(include={"id", "kind", "prompt", "options"})
 
 
 class Brief(BaseModel):
@@ -59,6 +136,16 @@ class JargonEvent(BaseModel):
     resolved: bool = False
 
 
+class Score(BaseModel):
+    """Weighted understanding from 0 to 100. See backend/grill/scoring.py."""
+
+    total: int = 0
+    line: int = 80  # the mastery line
+    strictness: Strictness = "medium"
+    parts: dict[str, int] = {}
+    weights: Weights = Field(default_factory=Weights)
+
+
 class Result(BaseModel):
     mastery: Mastery = "learning"
     final: bool = False
@@ -67,6 +154,10 @@ class Result(BaseModel):
     jargon_events: list[JargonEvent] = []
     analogy: str | None = None
     transcript: list[Line] = []
+    score: Score | None = None
+    clearest: str | None = None  # the learner's best line, word for word
+    questions: int = 0
+    minutes: int = 0
 
 
 class ErrorInfo(BaseModel):
@@ -85,12 +176,26 @@ class Session(BaseModel):
     result: Result | None = None
     note_slug: str | None = None
     error: ErrorInfo | None = None
+    settings: Settings = Field(default_factory=Settings)
+    materials: list[Material] = []
+    starting_point: StartingPoint | None = None
+    visual: Visual | None = None
+    doc_saved: bool = False
+    created_at: float = Field(default_factory=time.time)
 
     # Server only. exclude=True keeps these out of every response.
     rubric: Rubric | None = Field(default=None, exclude=True)
     source_text: str | None = Field(default=None, exclude=True)  # the learner's own material, if they pasted any
     transcript: list[Line] = Field(default_factory=list, exclude=True)
     jargon_events: list[JargonEvent] = Field(default_factory=list, exclude=True)
+    quiz: list[Question] | None = Field(default=None, exclude=True)  # None until it is written
+    visual_shown: bool = Field(default=False, exclude=True)  # it plays by itself once
+    step: int = Field(default=0, exclude=True)  # how far into the test we are
+    dropped: int = Field(default=0, exclude=True)  # steps that turned out not to be needed
+    explained: list[str] = Field(default_factory=list, exclude=True)  # claim ids heard so far
+    answers: dict[int, Verdict] = Field(default_factory=dict, exclude=True)  # 0 is the recall, then the probes
+    marks: dict[str, float] = Field(default_factory=dict, exclude=True)  # question id to 0-1
+    verdicts: dict[str, str] = Field(default_factory=dict, exclude=True)  # claim id to the grader's verdict
 
 
 class Turn(BaseModel):

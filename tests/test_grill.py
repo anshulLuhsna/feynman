@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from backend.contract import Claim, Gap, JargonEvent, Line, Rubric, Session
+from backend.contract import Claim, Gap, JargonEvent, Line, Question, Rubric, Session
 from backend.grill import llm, real
 
 SCRAMBLE = "It scrambles the message so nobody in between can read it."
@@ -189,3 +189,75 @@ def test_failed_repair_gets_one_simpler_question(model):
     fixed, again = asyncio.run(real.check_repair(s, gap, "It just does.", False))
     assert not fixed and "stranger" in again.text
     assert asyncio.run(real.check_repair(s, gap, "It just does.", True)) == (False, None)
+
+
+# ---------- starting point, question cards and the one-sentence explanation ----------
+
+def talk(*answers):
+    s = session()
+    for text in answers:
+        s.transcript += [Line(role="feynman", phase="pretest", text="Go on?"), Line(role="learner", phase="pretest", text=text)]
+    return s
+
+
+def start_reply(**changes):
+    return {"solid": ["It hides the password"], "fuzzy": [], "unheard": ["Who you are talking to"], "terms": [],
+            "goal_clear": True, "say": "Good. What does a stranger on the same wifi see?"} | changes
+
+
+def test_starting_point_keeps_only_words_the_learner_said(model):
+    model(start_reply(terms=["encryption", "handshake"]))
+    found, turn_ = asyncio.run(real.starting_point(talk("I think it uses encryption.")))
+    assert found.terms == ["encryption"] and turn_.text.endswith("?")
+
+
+def test_starting_point_does_not_leak_the_rubric(model):
+    leak = "Messages are scrambled so that people in between cannot read them"
+    model(start_reply(unheard=[leak, "Who you are talking to"]))
+    found, _ = asyncio.run(real.starting_point(talk("Not sure.")))
+    assert found.unheard == ["Who you are talking to"]
+
+
+def test_starting_point_stops_after_the_last_question(model):
+    model(start_reply())
+    assert asyncio.run(real.starting_point(talk(*["Hm."] * real.MAX_PRETEST)))[1] is None
+
+
+def test_starting_point_survives_a_useless_model(model):
+    model("not json")
+    found, turn_ = asyncio.run(real.starting_point(talk("Not sure.")))
+    assert found.terms == [] and turn_.text in real.START_FALLBACKS
+
+
+CARDS = {
+    "single": {"prompt": "What does the lock tell you?", "right": "The line is private", "wrong_1": "The site is honest",
+               "wrong_2": "The site is fast", "why": "It is about the line, not the people."},
+    "multi": {"prompt": "What can a stranger do without it?", "right_1": "Read it", "right_2": "Change it",
+              "right_3": "Copy it", "wrong": "Dim your screen", "why": "Plain messages are open to everyone."},
+    "tf": {"statement": "A site with a lock is always honest.", "answer": False, "why": "Anyone can get a lock."},
+    "explain": {"prompt": "In one sentence, why check who you talk to?"}}
+
+
+def test_quiz_cards_know_their_answers_and_do_not_send_them(model):
+    model(CARDS)
+    single, multi, tf, explain = asyncio.run(real.make_quiz(session()))
+    assert [single.options[i] for i in single.correct] == ["The line is private"]
+    assert {multi.options[i] for i in multi.correct} == {"Read it", "Change it", "Copy it"}
+    assert tf.correct == [1] and explain.options == []
+    assert not {"correct", "why"} & set(single.public())
+
+
+def test_a_bad_card_is_dropped_and_the_others_stay(model):
+    model(CARDS | {"single": CARDS["single"] | {"wrong_1": "The line is private"}})
+    assert [q.kind for q in asyncio.run(real.make_quiz(session()))] == ["multi", "tf", "explain"]
+
+
+@pytest.mark.parametrize("reply, value, headline", [
+    ({"reason": "r", "verdict": "clear", "feedback": "You said who you are talking to."}, 1.0, "Clear"),
+    ({"reason": "r", "verdict": "wrong", "feedback": "That is about speed, not safety."}, 0.0, "Not yet"),
+    ("not json", 0.6, "Noted")])
+def test_explanations_are_judged(model, reply, value, headline):
+    model(reply)
+    question = Question(id="q", kind="explain", prompt="In one sentence, why?")
+    found = asyncio.run(real.judge_explanation(session(), question, "So you do not talk to a stranger."))
+    assert found[:2] == (value, headline)
