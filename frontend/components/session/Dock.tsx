@@ -97,9 +97,9 @@ export function Dock({ voice, topic, since, onEnd, sticky }: {
               <Icon name="mic" size={30} />
             </button>
           </div>
-          <button type="button" onClick={onEnd} className={`${pill} border-[1.5px] border-red text-[#9F0000] hover:bg-red-tint`}>
+          <button type="button" onClick={onEnd} className={`${pill} border-[1.5px] border-red text-red-stop hover:bg-red-tint`}>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" className="block flex-none">
-              <rect width="14" height="14" x="5" y="5" rx="2" fill="#AD0000" />
+              <rect width="14" height="14" x="5" y="5" rx="2" fill="var(--stop-icon)" />
             </svg>
             End
           </button>

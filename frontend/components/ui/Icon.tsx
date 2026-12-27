@@ -1,6 +1,26 @@
 // Icons from the design, drawn on a 24 by 24 grid.
 
 const PATHS = {
+  home: (
+    <>
+      <path d="M3 10.5 12 3l9 7.5" />
+      <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2" />
+      <path d="M12 20v2" />
+      <path d="m4.93 4.93 1.41 1.41" />
+      <path d="m17.66 17.66 1.41 1.41" />
+      <path d="M2 12h2" />
+      <path d="M20 12h2" />
+      <path d="m6.34 17.66-1.41 1.41" />
+      <path d="m19.07 4.93-1.41 1.41" />
+    </>
+  ),
+  moon: <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />,
   graph: (
     <>
       <circle cx="6" cy="6" r="3" />
@@ -233,8 +253,8 @@ export function Icon({ name, size = 16, weight = 2, className = "" }: {
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 22 24" fill="none" className="block flex-none">
-      <circle cx="11" cy="12" r="10" stroke="#1F4FB8" strokeWidth="1.6" />
-      <path d={WAVE} stroke="#1F4FB8" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="11" cy="12" r="10" stroke="var(--blue)" strokeWidth="1.6" />
+      <path d={WAVE} stroke="var(--blue)" strokeWidth="1.8" strokeLinecap="round" />
     </svg>
   );
 }

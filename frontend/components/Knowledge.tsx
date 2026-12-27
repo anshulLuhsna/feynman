@@ -46,7 +46,7 @@ export function Knowledge() {
   if (error || (graph && !graph.nodes.length)) {
     return (
       <Page>
-        <TopBar context="Your knowledge" />
+        <TopBar context="Your knowledge" home />
         <Notice art={<Spot name="empty" className="w-full" />} title={error ? "Your notes did not load" : "Nothing here yet"}>
           <p className="m-0 text-[17px] text-mute">{error || "Every topic you finish becomes a note here, linked to related ones."}</p>
           <ButtonLink href="/" kind="primary" after="arrow">Learn something</ButtonLink>
@@ -57,7 +57,7 @@ export function Knowledge() {
 
   return (
     <Page>
-      <TopBar context="Your knowledge" />
+      <TopBar context="Your knowledge" home />
       <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-wrap items-start gap-7 px-8 pb-10 pt-7 max-sm:px-4">
         <aside aria-label="Knowledge folder" className="flex min-w-0 max-w-[300px] flex-[1_1_260px] flex-col gap-3.5 max-[720px]:max-w-none">
           <label className="flex h-11 items-center gap-2 rounded-xl border border-edge bg-card px-3 text-mute focus-within:border-blue">
@@ -186,7 +186,7 @@ function Graph({ graph, picked, faded, onPick }: {
             seen.add(pair);
             const on = touching(link);
             return (
-              <path key={pair} d={`M${a.x} ${a.y} L ${b.x} ${b.y}`} stroke={on ? "#1F4FB8" : "#7A7368"} strokeWidth={on ? 1.8 : 1.2} opacity={on ? 0.8 : 0.5} />
+              <path key={pair} d={`M${a.x} ${a.y} L ${b.x} ${b.y}`} stroke={on ? "var(--blue)" : "var(--edge)"} strokeWidth={on ? 1.8 : 1.2} opacity={on ? 0.8 : 0.5} />
             );
           })}
           {graph.nodes.map((node) => (
@@ -239,10 +239,10 @@ function Dot({ node, at, color, on, faded, onPick }: {
       className="group cursor-pointer outline-none"
     >
       <title>{node.title}</title>
-      <circle cx={at.x} cy={at.y} r="36" fill="none" stroke="#1F4FB8" strokeWidth="1.5" className={on ? "opacity-[0.35]" : "opacity-0 group-hover:opacity-20 group-focus-visible:opacity-60"} />
+      <circle cx={at.x} cy={at.y} r="36" fill="none" stroke="var(--blue)" strokeWidth="1.5" className={on ? "opacity-[0.35]" : "opacity-0 group-hover:opacity-20 group-focus-visible:opacity-60"} />
       {on ? (
         <>
-          <circle cx={at.x} cy={at.y} r="26" fill="#1F4FB8" stroke="#1F4FB8" strokeWidth="1.6" />
+          <circle cx={at.x} cy={at.y} r="26" fill="var(--blue)" stroke="var(--blue)" strokeWidth="1.6" />
           <path d={`M${at.x} ${at.y} c2 -5 4 -5 6 0 s4 5 6 0 s4 -5 6 0 s4 5 6 0`} stroke="#FFFFFF" strokeWidth="2" fill="none" strokeLinecap="round" transform="translate(-12 0)" />
         </>
       ) : (
@@ -254,8 +254,8 @@ function Dot({ node, at, color, on, faded, onPick }: {
         textAnchor="middle"
         fontSize={on ? 18 : 16}
         fontWeight={on ? 700 : 500}
-        fill={on ? "#1A1A1A" : "#3D3A35"}
-        stroke="#FFFEFB"
+        fill={on ? "var(--ink)" : "var(--ink2)"}
+        stroke="var(--card)"
         strokeWidth="5"
         paintOrder="stroke"
         strokeLinejoin="round"

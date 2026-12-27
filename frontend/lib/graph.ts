@@ -7,12 +7,12 @@ export type Place = { x: number; y: number };
 
 /** Fill and stroke for each cluster, biggest cluster first. */
 const COLORS = [
-  ["#E6EDFB", "#1F4FB8"],
-  ["#F5EDE1", "#7A7368"],
-  ["#FFF1D1", "#F2B33D"],
-  ["#E3F2E8", "#0E5A2F"],
-  ["#E4EFF7", "#154566"],
-  ["#FBE7E5", "#C62828"],
+  ["var(--blue-tint)", "var(--blue)"],
+  ["var(--sand)", "var(--edge)"],
+  ["var(--amber-tint)", "var(--amber)"],
+  ["var(--green-tint)", "var(--green)"],
+  ["var(--info-tint)", "var(--info)"],
+  ["var(--red-tint)", "var(--red)"],
 ];
 
 export function clusterColors(nodes: GraphNode[]): Map<string, string[]> {

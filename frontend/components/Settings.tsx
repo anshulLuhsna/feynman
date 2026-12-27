@@ -36,7 +36,7 @@ export function Settings() {
 
   return (
     <Page>
-      <TopBar context="Settings" />
+      <TopBar context="Settings" home />
       <main className="mx-auto flex w-full max-w-[1120px] flex-1 flex-wrap items-start gap-12 px-8 pb-16 pt-9 max-sm:gap-6 max-sm:px-4">
         <nav aria-label="Settings sections" className="sticky top-6 flex max-w-[240px] flex-[1_1_200px] flex-col gap-3 max-[820px]:static">
           <h1 className="mb-2 mt-0 px-3 text-[28px]">Settings</h1>

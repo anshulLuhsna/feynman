@@ -2,7 +2,7 @@
 
 const DOODLES = [
   {
-    size: 84, stroke: "#1F4FB8", left: "6%", top: "16%", opacity: 0.5, turn: "-8deg", float: "7s ease-in-out 0.0s infinite",
+    size: 84, stroke: "var(--blue)", left: "6%", top: "16%", opacity: 0.5, turn: "-8deg", float: "7s ease-in-out 0.0s infinite",
     art: (
       <>
         <circle cx="26" cy="26" r="15" />
@@ -12,7 +12,7 @@ const DOODLES = [
     ),
   },
   {
-    size: 96, stroke: "#3D3A35", left: "15%", top: "50%", opacity: 0.42, turn: "12deg", float: "9s ease-in-out 0.7s infinite",
+    size: 96, stroke: "var(--ink2)", left: "15%", top: "50%", opacity: 0.42, turn: "12deg", float: "9s ease-in-out 0.7s infinite",
     art: (
       <>
         <ellipse cx="32" cy="32" rx="26" ry="10" />
@@ -23,7 +23,7 @@ const DOODLES = [
     ),
   },
   {
-    size: 72, stroke: "#1F4FB8", left: "6%", top: "76%", opacity: 0.5, turn: "-14deg", float: "11s ease-in-out 1.4s infinite",
+    size: 72, stroke: "var(--blue)", left: "6%", top: "76%", opacity: 0.5, turn: "-14deg", float: "11s ease-in-out 1.4s infinite",
     art: (
       <>
         <path d="M12 52C12 28 28 12 52 12c0 24-16 40-40 40z" />
@@ -34,7 +34,7 @@ const DOODLES = [
     ),
   },
   {
-    size: 80, stroke: "#3D3A35", left: "85%", top: "13%", opacity: 0.42, turn: "10deg", float: "7s ease-in-out 2.1s infinite",
+    size: 80, stroke: "var(--ink2)", left: "85%", top: "13%", opacity: 0.42, turn: "10deg", float: "7s ease-in-out 2.1s infinite",
     art: (
       <>
         <path d="M32 7a17 17 0 0 0-10 30.5c2 1.6 3 4 3 6.5V47h14v-3c0-2.5 1-4.9 3-6.5A17 17 0 0 0 32 7z" />
@@ -45,7 +45,7 @@ const DOODLES = [
     ),
   },
   {
-    size: 100, stroke: "#1F4FB8", left: "89%", top: "44%", opacity: 0.5, turn: "-18deg", float: "9s ease-in-out 2.8s infinite",
+    size: 100, stroke: "var(--blue)", left: "89%", top: "44%", opacity: 0.5, turn: "-18deg", float: "9s ease-in-out 2.8s infinite",
     art: (
       <>
         <circle cx="32" cy="32" r="13" />
@@ -56,7 +56,7 @@ const DOODLES = [
     ),
   },
   {
-    size: 76, stroke: "#3D3A35", left: "82%", top: "72%", opacity: 0.42, turn: "6deg", float: "11s ease-in-out 3.5s infinite",
+    size: 76, stroke: "var(--ink2)", left: "82%", top: "72%", opacity: 0.42, turn: "6deg", float: "11s ease-in-out 3.5s infinite",
     art: (
       <>
         <path d="M24 46V16l26-6v30" />
@@ -67,7 +67,7 @@ const DOODLES = [
     ),
   },
   {
-    size: 64, stroke: "#1F4FB8", left: "92%", top: "84%", opacity: 0.5, turn: "14deg", float: "7s ease-in-out 4.2s infinite",
+    size: 64, stroke: "var(--blue)", left: "92%", top: "84%", opacity: 0.5, turn: "14deg", float: "7s ease-in-out 4.2s infinite",
     art: (
       <>
         <path d="M23 23a9 9 0 1 1 13 8c-3 1.8-4 3.6-4 7" />
@@ -76,7 +76,7 @@ const DOODLES = [
     ),
   },
   {
-    size: 70, stroke: "#3D3A35", left: "13%", top: "5%", opacity: 0.42, turn: "4deg", float: "9s ease-in-out 4.9s infinite",
+    size: 70, stroke: "var(--ink2)", left: "13%", top: "5%", opacity: 0.42, turn: "4deg", float: "9s ease-in-out 4.9s infinite",
     art: (
       <>
         <path d="M6 16h18a8 8 0 0 1 8 8v28a6 6 0 0 0-6-6H6z" />
