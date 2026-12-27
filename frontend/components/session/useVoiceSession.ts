@@ -76,8 +76,9 @@ export function useVoiceSession(id: string, settings: Settings) {
         return;
       }
     }
-    if (event.type === "transcript" && event.final && !chosen.autoListen && open) void voice.current?.setMic(false);
     if (event.type === "speech.start") {
+      // Not when the answer looks finished: they may go on until Feynman speaks. "Go on" keeps it open too.
+      if (!chosen.autoListen && open && event.kind !== "go_on") void voice.current?.setMic(false);
       player.current?.pause();
       setReplaying(null);
       held.current = false;

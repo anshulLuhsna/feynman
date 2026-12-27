@@ -35,14 +35,21 @@ async def drain(ws):
         pass
 
 
-async def hear(speech, phase="probe", frames=3, done=False):
+async def hear(speech, phase="probe", frames=3, done=False, pauses=1):
+    """What the learner says, until "end" or this many pauses."""
     audio, pressed = asyncio.Queue(), asyncio.Event()
     for _ in range(frames):
         audio.put_nowait(b"\1" * 3200)
     if done:
         pressed.set()
     async with aclosing(speech.listen(phase, audio, pressed)) as words:
-        return [w async for w in words]
+        got = []
+        async for heard in words:
+            got.append(tuple(heard))
+            pauses -= heard.kind == "pause"
+            if not pauses:
+                break
+        return got
 
 
 def events(*items):
@@ -76,14 +83,22 @@ def final(text):
     return {"event": "transcript.final", "text": text}
 
 
-def test_words_arrive_then_one_final(monkeypatch):
-    server = events(START, partial("a locked"), END, final("A locked box."))
-    assert run(monkeypatch, server, hear) == [
-        ("a locked", False), ("a locked", False), ("A locked box.", True)]
+def test_an_answer_goes_on_across_pauses(monkeypatch):
+    server = events(START, partial("a locked"), END, final("A locked box, and"), START, partial("only you"), END,
+                    final("only you can open it."))
+    assert run(monkeypatch, server, lambda s: hear(s, pauses=2)) == [
+        ("speech", ""), ("words", "a locked"), ("quiet", ""), ("pause", "A locked box, and"),
+        ("speech", ""), ("words", "A locked box, and only you"), ("quiet", ""),
+        ("pause", "A locked box, and only you can open it.")]
 
 
-@pytest.mark.parametrize("phase,ms", [("recall", "2200"), ("probe", "1200")])
-def test_each_phase_has_its_own_silence_window(monkeypatch, phase, ms):
+def test_a_missing_final_does_not_hang_the_turn(monkeypatch):
+    monkeypatch.setattr(sarvam, "FINAL_TIMEOUT", 0.2)
+    assert run(monkeypatch, events(START, partial("a locked box"), END), hear)[-1] == ("pause", "a locked box")
+
+
+@pytest.mark.parametrize("phase,ms", [("recall", "800"), ("probe", "800"), ("topic", "1500")])
+def test_silence_window(monkeypatch, phase, ms):
     seen = []
 
     async def server(ws):
@@ -96,7 +111,7 @@ def test_each_phase_has_its_own_silence_window(monkeypatch, phase, ms):
 
 def test_a_cough_does_not_end_the_turn(monkeypatch):
     server = events(START, END, final(""), START, final("Real answer."))
-    assert run(monkeypatch, server, hear)[-1] == ("Real answer.", True)
+    assert run(monkeypatch, server, hear)[-1] == ("pause", "Real answer.")
 
 
 def test_done_sends_recorded_audio_then_silence(monkeypatch):
@@ -105,10 +120,10 @@ def test_done_sends_recorded_audio_then_silence(monkeypatch):
     async def server(ws):
         async for frame in ws:
             got.append(frame)
-            if frame == sarvam.SILENT_FRAME and len(got) >= 3 + 12:
+            if frame == sarvam.SILENT_FRAME and len(got) >= 3 + 8:
                 await ws.send(json.dumps(final("Everything.")))
 
-    assert run(monkeypatch, server, lambda s: hear(s, done=True))[-1] == ("Everything.", True)
+    assert run(monkeypatch, server, lambda s: hear(s, done=True))[-1] == ("end", "Everything.")
     assert got[:3] == [b"\1" * 3200] * 3
 
 
@@ -116,13 +131,13 @@ def test_done_without_speaking_ends_quickly(monkeypatch):
     async def server(ws):
         await drain(ws)
 
-    assert run(monkeypatch, server, lambda s: hear(s, frames=0, done=True), timeout=3) == [("", True)]
+    assert run(monkeypatch, server, lambda s: hear(s, frames=0, done=True), timeout=3) == [("end", "")]
 
 
 def test_done_keeps_the_words_if_the_final_never_comes(monkeypatch):
     monkeypatch.setattr(sarvam, "DONE_TIMEOUT", 0.6)
     assert run(monkeypatch, events(START, partial("half an ans")), lambda s: hear(s, done=True))[-1] == (
-        "half an ans", True)
+        "end", "half an ans")
 
 
 def test_a_silent_learner_times_out(monkeypatch):
@@ -131,7 +146,7 @@ def test_a_silent_learner_times_out(monkeypatch):
     async def server(ws):
         await drain(ws)
 
-    assert run(monkeypatch, server, hear) == [("", True)]
+    assert run(monkeypatch, server, hear) == [("end", "")]
 
 
 def test_a_fatal_error_fails_the_turn(monkeypatch):

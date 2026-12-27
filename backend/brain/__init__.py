@@ -53,7 +53,6 @@ NOTE_SCHEMA = {
 MAX_CLAIMS = 4  # more than the probes and repairs can reach
 
 _source_text: dict[str, str] = {}
-_session_meta: dict[str, dict[str, Any]] = {}
 
 
 def remember_source_text(session_id: str, text: str | None) -> None:
@@ -122,7 +121,7 @@ async def prepare(session: Session) -> None:
         cluster = str(data.get("cluster") or cluster)
         tags = [str(tag) for tag in (data.get("tags") or tags)][:8]
     session.rubric = rubric
-    _session_meta[session.id] = {"cluster": cluster, "tags": tags, "hits": hits, "evidence": evidence}
+    session.pack = {"cluster": cluster, "tags": tags, "hits": hits, "evidence": evidence}
     save(session)
 
 
@@ -136,7 +135,7 @@ async def write_doc(session: Session) -> None:
             "The notes stay hidden. Explain it from memory.\n"
         )
     else:
-        meta = _session_meta.get(session.id) or {}
+        meta = session.pack
         brief.markdown = await doc.write(session, str(meta.get("evidence") or "")) \
             or fallback.fallback_pack(session, None, meta.get("hits") or [])[0]
     session.brief = brief
@@ -174,7 +173,7 @@ def _store(session: Session, body: str, mastery: str, extra: dict[str, Any] | No
            cluster: str = "", tags: list[str] | None = None, title: str = "") -> str:
     """Write the session's note. With a title, write a separate note next to it instead."""
     notes.ensure_seeds()
-    meta = _session_meta.get(session.id) or {}
+    meta = session.pack
     slug = notes.unique_slug(title or session.topic, keep=None if title else session.note_slug)
     old = (notes.read_raw(slug) or ({}, ""))[0]
     cluster = str(old.get("cluster") or cluster or meta.get("cluster") or "General")
@@ -205,7 +204,7 @@ def _store(session: Session, body: str, mastery: str, extra: dict[str, Any] | No
 async def file_note(session: Session) -> str:
     notes.ensure_seeds()
     result = session.result
-    cluster = str((_session_meta.get(session.id) or {}).get("cluster") or "General")
+    cluster = str(session.pack.get("cluster") or "General")
     links = notes.related_links(session.topic, session.topic, cluster, exclude=session.note_slug or "")
     packed = await _write_note(session, cluster, links)
     if packed:

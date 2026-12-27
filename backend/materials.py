@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 import httpx
 
+from backend import cloud
 from backend.contract import Material
 
 log = logging.getLogger(__name__)
@@ -31,15 +32,20 @@ class Unreadable(Exception):
     """The message is shown to the learner."""
 
 
-def keep(material: Material) -> Material:
+async def keep(material: Material) -> Material:
     material.text = material.text.strip()[:MAX_TEXT]
     _kept[material.id] = material
     while len(_kept) > KEEP:
         _kept.popitem(last=False)
+    if cloud.ON:
+        await cloud.put(f"material:{material.id}", {**material.model_dump(), "text": material.text})
     return material
 
 
-def get(material_id: str) -> Material | None:
+async def get(material_id: str) -> Material | None:
+    if material_id not in _kept and cloud.ON:
+        stored = await cloud.get(f"material:{material_id}")
+        return Material.model_validate(stored) if stored else None
     return _kept.get(material_id)
 
 
@@ -142,7 +148,7 @@ async def read_file(name: str, data: bytes) -> Material:
         kind, detail = "text", f"{'Markdown' if suffix in ('md', 'markdown') else 'Text'} · {_size(len(data))}"
     if not text.strip():
         raise Unreadable(f"There are no words to read in {name}.")
-    return keep(Material(name=name, kind=kind, detail=detail, text=text))
+    return await keep(Material(name=name, kind=kind, detail=detail, text=text))
 
 
 async def read_link(url: str) -> Material:
@@ -169,4 +175,4 @@ async def read_link(url: str) -> Material:
     text = str(pages[0].get("text") or "") if pages else ""
     if not text.strip():
         raise Unreadable(f"Couldn’t read {name}. Save the page as a PDF and add that.")
-    return keep(Material(name=name, kind="link", detail="Web page", url=url, text=text))
+    return await keep(Material(name=name, kind="link", detail="Web page", url=url, text=text))

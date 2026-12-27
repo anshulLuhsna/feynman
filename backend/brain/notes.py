@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from backend import cloud
 from backend.contract import Visual
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -90,7 +91,8 @@ def shown_dir() -> str:
 
 
 def knowledge_dir() -> Path:
-    raw = _chosen() or os.getenv("KNOWLEDGE_DIR", "knowledge").strip() or "knowledge"
+    # Vercel only lets a server write to /tmp. backend/cloud.py keeps that copy up to date.
+    raw = "/tmp/knowledge" if cloud.ON else _chosen() or os.getenv("KNOWLEDGE_DIR", "knowledge").strip() or "knowledge"
     path = Path(raw)
     if not path.is_absolute():
         path = Path(__file__).resolve().parents[2] / path

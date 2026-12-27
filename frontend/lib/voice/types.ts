@@ -3,12 +3,12 @@
 import type { AvatarState, Gap, Graded, Line, Progress, Question, Result, Stage, StartingPoint } from "../contract";
 
 export type StartPhase = "pretest" | "recall" | "repair";
-export type SpeechKind = "question" | "probe" | "skeptical" | "praise" | "close";
+export type SpeechKind = "question" | "probe" | "skeptical" | "praise" | "close" | "go_on";
 
 export type ServerEvent =
   | { type: "ready"; stage: Stage; phase: StartPhase | null; lines: Line[] }
   | { type: "avatar"; state: AvatarState }
-  | { type: "transcript"; text: string; final: boolean; seconds: number; typed?: boolean }
+  | { type: "transcript"; text: string; final: boolean; seconds: number; typed?: boolean; resumed?: boolean }
   | { type: "speech.start"; turn: number; kind: SpeechKind }
   | { type: "speech.text"; turn: number; text: string }
   | { type: "speech.end"; turn: number; interrupted: boolean; seconds: number }
@@ -24,7 +24,7 @@ export type ServerEvent =
   | { type: "result"; result: Result }
   | { type: "error"; code: string; message: string; retryable: boolean }
   | {
-      type: "metrics"; turn: number; stt_ms: number; llm_first_token_ms: number;
+      type: "metrics"; turn: number; quiet_ms: number; stt_ms: number; llm_first_token_ms: number;
       tts_first_audio_ms: number; total_ms: number;
     };
 

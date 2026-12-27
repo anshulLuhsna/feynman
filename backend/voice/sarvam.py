@@ -1,8 +1,8 @@
 """Sarvam realtime speech-to-text and streaming text-to-speech.
 
-Every turn opens its own sockets. Connecting takes well under 0.3s, it lets each phase
-use its own silence window (changing it with config.update has no effect), and closing
-the socket is the only way to cancel speech.
+Every turn opens its own sockets. Connecting takes well under 0.3s, and closing the socket
+is the only way to cancel speech. One speech-to-text socket lasts a whole answer, across its
+pauses. turns.py decides when the answer is over.
 """
 import asyncio
 import base64
@@ -17,6 +17,8 @@ import httpx
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
+from backend.voice.turns import PAUSE, Heard
+
 log = logging.getLogger(__name__)
 
 STT_URL = os.getenv("SARVAM_STT_URL", "wss://api.sarvam.ai/speech-to-text-realtime/ws")
@@ -27,12 +29,12 @@ VOICES = {"calm": "aparna_en_edtech", "warm": "shubh_en_narration_gentle", "brig
           "steady": "kalpit_en_edtech"}
 OUT_RATE = 24000
 
-SILENCE_MS = {"topic": 1500, "pretest": 1200, "recall": 2200, "probe": 1200, "quiz": 1200, "explain": 1200,
-              "repair": 1200}
+DICTATION_MS = 1500  # silence that ends the topic, which has no one to judge it
 FRAME_MS = 100
 SILENT_FRAME = b"\0" * 3200  # 100 ms of 16 kHz PCM
 
 REPLY_TIMEOUT = 10  # seconds without any message from the voice while it should be talking
+FINAL_TIMEOUT = 1.5  # seconds to wait for a final transcript after the learner stops
 DONE_TIMEOUT = 3  # seconds to wait for the final transcript after "I'm done"
 NO_SPEECH_TIMEOUT = 120  # give up on a silent learner, so an abandoned tab stops costing credits
 
@@ -114,12 +116,12 @@ class SarvamSpeech:
 
     # ---------- speech to text ----------
 
-    async def listen(self, phase: str, audio: asyncio.Queue, done: asyncio.Event) -> AsyncIterator[tuple[str, bool]]:
-        """Yield (text, final). Ends after one final transcript, which is empty if nothing was said.
+    async def listen(self, phase: str, audio: asyncio.Queue, done: asyncio.Event) -> AsyncIterator[Heard]:
+        """Report what the learner says, across pauses, until the caller stops asking.
 
-        The last partial repeats when the learner stops, so the caller can time the transcript.
+        It ends by itself only after "I'm done" or a long time without speech.
         """
-        silence = SILENCE_MS[phase]
+        silence = DICTATION_MS if phase == "topic" else round(PAUSE * 1000)
         clock = asyncio.get_running_loop().time
         async with _connect(STT_URL, {
             "model": "saaras:v4", "language_code": "en-IN", "mode": "transcribe", "stream_type": "fast",
@@ -127,11 +129,17 @@ class SarvamSpeech:
             "min_speech_duration_ms": 250, "silence_duration_ms": silence,
         }) as ws:
             sender = asyncio.create_task(self._send_audio(ws, audio, done, silence))
-            text, speaking = "", False
+            parts: list[str] = []  # each one ended with a pause
+            text, speaking = "", False  # the part being said now
             quiet_since = clock()
             pressed_at: float | None = None
+            final_due: float | None = None
             receive = asyncio.ensure_future(ws.recv())
             pressed = asyncio.create_task(done.wait())
+
+            def said() -> str:
+                return " ".join([*parts, text] if text else parts)
+
             try:
                 while True:
                     waits = {receive} if pressed_at is not None else {receive, pressed}
@@ -143,30 +151,43 @@ class SarvamSpeech:
                             sender.result()  # raise if sending failed
                         waited = pressed_at is not None and clock() - pressed_at
                         if waited and (waited > DONE_TIMEOUT or (waited > 0.5 and not speaking and not text)):
-                            yield text, True
+                            yield Heard("end", said())
                             return
                         if not speaking and clock() - quiet_since > NO_SPEECH_TIMEOUT:
-                            yield text, True
+                            yield Heard("end", said())
                             return
+                        if final_due and clock() > final_due:  # it never came, so go by the live words
+                            final_due = None
+                            if text:
+                                parts.append(text)
+                                text = ""
+                            if parts:
+                                yield Heard("pause", said())
                         continue
                     event = json.loads(receive.result())
                     receive = asyncio.ensure_future(ws.recv())
                     kind = event.get("event")
                     if kind == "vad.speech_start":
-                        speaking = True
+                        speaking, final_due = True, None
+                        yield Heard("speech")
                     elif kind == "transcript.partial":
                         text = event.get("text") or text
-                        yield text, False
+                        yield Heard("words", said())
                     elif kind == "vad.speech_end":
                         speaking, quiet_since = False, clock()
+                        final_due = quiet_since + FINAL_TIMEOUT
                         self._warm_up()
-                        yield text, False
+                        yield Heard("quiet")
                     elif kind == "transcript.final":
-                        text = (event.get("text") or "").strip()
-                        if text or pressed_at is not None:
-                            yield text, True
+                        final_due = None
+                        if words := (event.get("text") or "").strip():
+                            parts.append(words)
+                        text = ""
+                        if pressed_at is not None:
+                            yield Heard("end", said())
                             return
-                        # A cough or a click. Keep listening.
+                        if parts:  # otherwise it was a cough or a click
+                            yield Heard("pause", said())
                     elif kind == "error":
                         log.warning("speech-to-text error %s: %s", event.get("code"), event.get("message"))
                         if event.get("is_fatal"):

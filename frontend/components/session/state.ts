@@ -115,7 +115,8 @@ export function reduce(state: State, event: Action): State {
       return { ...state, messages: patch(state.messages, "feynman", (m) => ({ ...m, seconds: event.seconds }), (m) => m.turn === event.turn) };
     case "transcript": {
       const last = state.messages.at(-1);
-      const open = last?.role === "learner" && !last.final ? last : null;
+      // "resumed": they went on after we thought they were done, so the same message grows.
+      const open = last?.role === "learner" && (!last.final || event.resumed) ? last : null;
       const before = open ? state.messages.slice(0, -1) : state.messages;
       if (!event.text) return event.final ? { ...state, messages: before } : state;
       return {
@@ -146,6 +147,8 @@ export function reduce(state: State, event: Action): State {
     case "progress":
       return { ...state, progress: event };
     case "question":
+      // After a reconnect the server sends the open card again.
+      if (state.messages.some((m) => m.role === "card" && !m.graded && m.question.id === event.question.id)) return state;
       return {
         ...state,
         messages: [...state.messages, { key: state.key, role: "card", question: event.question, n: event.n, of: event.of }],

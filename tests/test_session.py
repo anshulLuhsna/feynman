@@ -9,6 +9,7 @@ from backend import contract
 from backend.grill import script
 from backend.main import app
 from backend.voice.mock import MockSpeech
+from backend.voice.turns import Heard
 
 
 @pytest.fixture
@@ -253,7 +254,7 @@ def test_closing_line_only_praises_mastery():
 def test_typed_and_tapped_answers(client, monkeypatch):
     async def silent(self, phase, audio, done):
         await __import__("asyncio").sleep(60)
-        yield "", True
+        yield Heard("end")
 
     monkeypatch.setattr(MockSpeech, "listen", silent)
     sid = to_grill(client)

@@ -5,8 +5,11 @@ import io
 import json
 import logging
 import os
+import secrets
+import time
 import zipfile
 from collections import OrderedDict
+from contextlib import aclosing
 from pathlib import Path
 from typing import Literal
 
@@ -20,9 +23,10 @@ from pydantic import BaseModel, Field, model_validator
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")  # real environment variables win
 
-from backend import contract, materials, stub_brain  # noqa: E402
+from backend import cloud, contract, materials, stub_brain  # noqa: E402
 from backend.brain import notes  # noqa: E402
 from backend.contract import ErrorInfo, Material, Session, Settings  # noqa: E402
+from backend.cloud import spawn  # noqa: E402
 from backend.grill import real, script  # noqa: E402
 from backend.voice.engine import Engine  # noqa: E402
 from backend.voice.mock import MockSpeech, hum_wav  # noqa: E402
@@ -45,14 +49,7 @@ app = FastAPI(title="Feynman")
 # Only for `next dev`. In production the UI and API share one origin.
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"])
 
-_background: set[asyncio.Task] = set()
 _voices: dict[str, WebSocket] = {}
-
-
-def spawn(work) -> None:
-    task = asyncio.create_task(work)
-    _background.add(task)
-    task.add_done_callback(_background.discard)
 
 
 class ApiError(Exception):
@@ -71,8 +68,8 @@ async def invalid(_, exc: RequestValidationError) -> JSONResponse:
     return JSONResponse({"error": info.model_dump()}, 422)
 
 
-def find(session_id: str, *stages: str) -> Session:
-    session = contract.get(session_id)
+async def find(session_id: str, *stages: str) -> Session:
+    session = await contract.sync(session_id)
     if session is None:
         raise ApiError(404, "not_found", "That session does not exist. It may have ended when the server restarted.")
     if stages and session.stage not in stages:
@@ -99,60 +96,79 @@ class NewSession(BaseModel):
         return self
 
 
-async def research(session: Session) -> None:
-    try:
-        await brain.prepare(session)
-        spawn(extras(session))
-        # The doc is written for the gaps the pretest finds, so it has to wait for the pretest.
-        if session.stage == "pretest" and not await left_pretest(session):
-            return
-        if session.stage == "research":
-            await brain.write_doc(session)
-    except Exception:
-        log.exception("research failed in session %s", session.id)
-        session.error = ErrorInfo(code="research_failed", message="Research failed. Start again.")
-        contract.save(session)
+TAKEN = 120  # seconds one server has for a piece of background work before another may start it again
+DONE = 1e11
+
+
+def carry_on(session: Session) -> None:
+    """Start the background work this session needs next. Safe to call at any time.
+
+    Every poll calls it, so a session goes on even if the server that was working on it has stopped.
+    """
+    if session.stage == "gap" and time.time() >= session.gap_ends:
+        contract.set_stage(session, "grill")
+    if session.error:
         return
+    work = {}
+    if session.rubric is None:
+        work["prepare"] = prepare
+    else:
+        if session.quiz is None:
+            work["cards"] = cards
+        if session.visual is None:
+            work["visual"] = brain.make_visual
+        # The doc is written for the gaps the pretest finds, so it has to wait for the pretest.
+        if session.stage == "research":
+            work["doc"] = write_doc
+    for name, run in work.items():
+        if session.jobs.get(name, 0) < time.time():
+            session.jobs = {**session.jobs, name: time.time() + TAKEN}
+            contract.save(session)
+            spawn(job(session, name, run))
+
+
+async def job(session: Session, name: str, run) -> None:
+    try:
+        async with asyncio.timeout(TAKEN - 10):
+            await run(session)
+    except Exception:
+        log.exception("%s failed in session %s", name, session.id)
+        if name == "cards":  # the session works without cards, and without the visual
+            session.quiz = []
+        elif name != "visual":
+            session.error = ErrorInfo(code="research_failed", message="Research failed. Start again.")
+    session.jobs = {**session.jobs, name: DONE}
+    contract.save(session)
+    carry_on(session)
+
+
+async def prepare(session: Session) -> None:
+    for material in session.materials:
+        if not material.text and (found := await materials.get(material.id)):  # added through another server
+            material.text = found.text
+    await brain.prepare(session)
+
+
+async def cards(session: Session) -> None:
+    session.quiz = await grill.make_quiz(session)
+
+
+async def write_doc(session: Session) -> None:
+    await brain.write_doc(session)
     if session.stage == "research":
         contract.set_stage(session, "brief")
-
-
-async def left_pretest(session: Session, timeout: float = 3600) -> bool:
-    moved = asyncio.Event()
-    off = contract.on_stage(session.id, lambda _: moved.set())
-    try:
-        if session.stage == "pretest":
-            await asyncio.wait_for(moved.wait(), timeout)
-        return True
-    except asyncio.TimeoutError:  # they walked away
-        return False
-    finally:
-        off()
-
-
-async def extras(session: Session) -> None:
-    """The question cards and the visual. The session works without either."""
-    async def cards() -> None:
-        try:
-            session.quiz = await grill.make_quiz(session)
-        except Exception:
-            log.exception("no question cards in session %s", session.id)
-            session.quiz = []
-        contract.save(session)
-
-    async def visual() -> None:
-        try:
-            await brain.make_visual(session)
-        except Exception:
-            log.exception("no visual in session %s", session.id)
-
-    await asyncio.gather(cards(), visual())
 
 
 async def end_gap(session: Session) -> None:
     await asyncio.sleep(GAP_SECONDS)
     if session.stage == "gap":
         contract.set_stage(session, "grill")
+
+
+async def stored(session: Session) -> Session:
+    """Answer only after other servers can see the change."""
+    await contract.sync(session.id)
+    return session
 
 
 @app.get("/api/health")
@@ -162,10 +178,11 @@ async def health() -> dict:
 
 @app.post("/api/sessions")
 async def create(body: NewSession) -> Session:
-    added = [m for m in map(materials.get, body.material_ids) if m]
+    added = [m for x in body.material_ids if (m := await materials.get(x))]
     if len(added) != len(body.material_ids):
         raise ApiError(410, "material_gone", "One of your files is no longer here. Remove it and add it again.")
     if body.note_slug:
+        await cloud.pull_notes(notes.knowledge_dir())
         note = await brain.read_note(body.note_slug)
         if note is None:
             raise ApiError(404, "not_found", "That note does not exist.")
@@ -176,60 +193,67 @@ async def create(body: NewSession) -> Session:
                           source_text=(body.source_text or "").strip() or None)
     session.materials, session.settings = added, body.settings
     contract.save(session)
-    spawn(research(session))
-    return session
+    carry_on(session)
+    return await stored(session)
 
 
 @app.get("/api/sessions/{session_id}")
 async def read(session_id: str) -> Session:
-    return find(session_id)
+    session = await find(session_id)
+    carry_on(session)
+    return session
 
 
 @app.post("/api/sessions/{session_id}/hide")
 async def hide(session_id: str) -> Session:
-    session = find(session_id, "brief")
+    session = await find(session_id, "brief")
+    session.gap_ends = time.time() + GAP_SECONDS
     contract.set_stage(session, "gap")
     spawn(end_gap(session))
-    return session
+    return await stored(session)
 
 
 @app.post("/api/sessions/{session_id}/skip-gap")
 async def skip_gap(session_id: str) -> Session:
-    session = find(session_id, "gap")
+    session = await find(session_id, "gap")
     contract.set_stage(session, "grill")
-    return session
+    return await stored(session)
 
 
 @app.post("/api/sessions/{session_id}/file")
 async def file(session_id: str) -> Session:
-    session = find(session_id, "repair", "filed")
+    session = await find(session_id, "repair", "filed")
     if session.stage == "filed":
         return session
     if not (session.result and session.result.final):
         raise ApiError(409, "not_final", "Finish or skip the open gaps first.")
     try:
+        await cloud.pull_notes(notes.knowledge_dir())
         session.note_slug = await brain.file_note(session)
+        await cloud.push_notes(notes.knowledge_dir())
     except Exception:
         log.exception("filing failed in session %s", session.id)
         raise ApiError(502, "filing_failed", "The note could not be saved. Try again.", retryable=True) from None
     contract.set_stage(session, "filed")
-    return session
+    return await stored(session)
 
 
 @app.post("/api/sessions/{session_id}/save-doc")
 async def save_doc(session_id: str) -> Session:
     """Keep the study doc as a note. The finished session replaces it later."""
-    session = find(session_id, "brief")
+    session = await find(session_id, "brief")
     if session.doc_saved:
         return session
     try:
+        await cloud.pull_notes(notes.knowledge_dir())
         await brain.save_doc(session)
+        await cloud.push_notes(notes.knowledge_dir())
     except Exception:
         log.exception("saving the doc failed in session %s", session.id)
         raise ApiError(502, "filing_failed", "The doc could not be saved. Try again.", retryable=True) from None
     session.doc_saved = True
     contract.save(session)
-    return session
+    return await stored(session)
 
 
 @app.post("/api/materials")
@@ -290,6 +314,8 @@ def on_this_machine(request: Request) -> bool:
 
 
 def folder(request: Request) -> dict:
+    if cloud.ON:
+        return {"path": "Kept with this site", "editable": False}
     return {"path": notes.shown_dir(), "editable": on_this_machine(request)}
 
 
@@ -315,6 +341,7 @@ async def move_knowledge(body: NewFolder, request: Request) -> dict:
 
 @app.get("/api/knowledge.zip")
 async def export() -> Response:
+    await cloud.pull_notes(notes.knowledge_dir())
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, text in await brain.export():
@@ -325,6 +352,7 @@ async def export() -> Response:
 
 @app.get("/api/notes/{slug}")
 async def note(slug: str) -> dict:
+    await cloud.pull_notes(notes.knowledge_dir())
     found = await brain.read_note(slug)
     if found is None:
         raise ApiError(404, "not_found", "That note does not exist.")
@@ -333,6 +361,7 @@ async def note(slug: str) -> dict:
 
 @app.get("/api/graph")
 async def graph() -> dict:
+    await cloud.pull_notes(notes.knowledge_dir())
     return await brain.graph()
 
 
@@ -371,8 +400,13 @@ async def dictate(ws: WebSocket) -> None:
 
     async def write() -> None:
         try:
-            async for text, final in provider.listen("topic", audio, done):
-                await ws.send_json({"type": "transcript", "text": text, "final": final})
+            async with aclosing(provider.listen("topic", audio, done)) as heard:
+                async for kind, text in heard:
+                    final = kind in ("pause", "end")
+                    if final or kind == "words":
+                        await ws.send_json({"type": "transcript", "text": text, "final": final})
+                    if final:
+                        break
         except (WebSocketDisconnect, RuntimeError):
             return
         except Exception:
@@ -393,7 +427,7 @@ async def dictate(ws: WebSocket) -> None:
 @app.websocket("/api/sessions/{session_id}/voice")
 async def voice(ws: WebSocket, session_id: str) -> None:
     await ws.accept()
-    session = contract.get(session_id)
+    session = await contract.sync(session_id)
     if session is None:
         await ws.send_json({"type": "error", "code": "not_found", "message": "That session does not exist.",
                             "retryable": False})
@@ -405,6 +439,8 @@ async def voice(ws: WebSocket, session_id: str) -> None:
         await ws.close(4001)
         return
     # One connection per session: a new tab or a reconnect replaces the old one.
+    session.voice = secrets.token_hex(4)  # an engine on another server sees this and closes
+    contract.save(session)
     old = _voices.get(session_id)
     _voices[session_id] = ws
     if old is not None:
@@ -412,11 +448,14 @@ async def voice(ws: WebSocket, session_id: str) -> None:
             await old.close(4009)
         except RuntimeError:  # already closed
             pass
+    off = contract.on_stage(session_id, lambda _: carry_on(session))
     try:
-        await Engine(ws, session, make_speech(session.settings), grill).run()
+        await Engine(ws, session, make_speech(session.settings), grill, cloud.VOICE_SECONDS if cloud.ON else None).run()
     finally:
+        off()
         if _voices.get(session_id) is ws:
             del _voices[session_id]
+        await contract.sync(session_id)
 
 
 if UI.is_dir():

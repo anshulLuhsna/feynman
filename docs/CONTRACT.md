@@ -22,7 +22,7 @@ One FastAPI app serves the REST API, the WebSocket and the built UI from one ori
 
 ## 2. Session
 
-The server owns the session and is the only side that changes `stage`. Sessions live in memory for v1. Only notes are written to disk.
+The server owns the session and is the only side that changes `stage`. Sessions live in memory, and notes on disk. On Vercel both are shared between servers through a store (`backend/cloud.py`).
 
 ```json
 {
@@ -145,6 +145,18 @@ Binary frames are always audio. Text frames are always JSON with a `type`. Serve
 
 The mic is half-duplex. The browser stops sending audio at `speech.start`, and starts again after `speech.end` once local playback has finished. It then sends `playback.done`. The server ignores mic audio until that arrives. The server also keeps the Sarvam sockets alive, which close after 60 seconds idle.
 
+### Close codes
+
+| Code | Meaning |
+| --- | --- |
+| 1000 | Finished. Do not reconnect. |
+| 4001 | Voice is not set up |
+| 4004 | No such session |
+| 4009 | Another connection took over this session |
+| 4010 | The host limits how long a connection lasts. Reconnect at once and send `start` again. The question is not repeated, and an answer in progress goes on. |
+
+After any other code, reconnect with a growing delay.
+
 ### Browser → server
 
 | `type` | Fields | Meaning |
@@ -166,14 +178,14 @@ The mic is half-duplex. The browser stops sending audio at `speech.start`, and s
 | --- | --- | --- |
 | `ready` | `stage`, `phase`, `lines` | Connected. Also sent after a reconnect. |
 | `avatar` | `state` | One of the 7 states in [SPEC.md](../SPEC.md) section 2.3 |
-| `transcript` | `text`, `final`, `seconds`, `typed?` | Live caption of the learner |
+| `transcript` | `text`, `final`, `seconds`, `typed?`, `resumed?` | Live caption of the learner. `resumed`: they went on after a final one, so replace that caption instead of adding one. |
 | `starting_point` | the fields in section 2 | After each pretest answer |
 | `progress` | the score, `n`, `of`, `answered` | The live score in the test |
 | `question` | `question`, `n`, `of` | A card. The right answer is not in it. |
 | `graded` | `id`, `chosen`, `correct`, `ok`, `headline`, `feedback` | The card was answered |
 | `visual` | | Play the session's visual. Sent once, after the first miss. |
 | `mic` | `on: false` | Nobody spoke for a long time, so the mic closes |
-| `speech.start` | `turn`, `kind` | Feynman starts speaking. `kind`: `question`, `probe`, `skeptical`, `praise`, `close` |
+| `speech.start` | `turn`, `kind` | Feynman starts speaking. `kind`: `question`, `probe`, `skeptical`, `praise`, `close`, `go_on`. `go_on` is a nudge in the middle of an answer: the same answer continues after it. |
 | `speech.text` | `turn`, `text` | Caption for the next part of the speech |
 | `speech.end` | `turn`, `interrupted`, `seconds` | No more audio for this turn |
 | `jargon` | `phrase` | The phrase being called out, for highlighting |
@@ -181,22 +193,31 @@ The mic is half-duplex. The browser stops sending audio at `speech.start`, and s
 | `stage` | `stage` | The session moved to a new stage |
 | `result` | `result` | Sent after the grill, and again as final after repair |
 | `error` | `code`, `message`, `retryable` | The turn failed visibly. The UI shows Retry. |
-| `metrics` | `turn`, `stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, `total_ms` | Timing for the latency budget |
+| `metrics` | `turn`, `quiet_ms` (silence before we took the answer as finished), `stt_ms`, `llm_first_token_ms`, `tts_first_audio_ms`, `total_ms` | Timing for the latency budget |
 
 `turn` is a number that goes up by one for each thing Feynman says. After an `interrupt`, the browser drops audio until the next `speech.start`.
 
 `avatar` is sent just before the matching speech or caption, so both change together. The UI only renders the state and never works it out itself.
 
-### Phases and silence window
+### Phases and the end of a turn
 
-| Phase | Stage | `silence_duration_ms` |
-| --- | --- | --- |
-| `pretest` | `pretest` | 1200 |
-| `recall` | `grill` | 2200 |
-| `probe` | `grill` | 1200 |
-| `repair` | `repair` | 1200 |
+A silence of 800 ms only starts a check (`backend/voice/turns.py`). Smart Turn hears how the learner stopped, and Sarvam Prism reads what they said. Feynman replies when both think the answer is finished. The longer the silence, the less certain they need to be.
 
-The server moves from `recall` to the later steps by itself. `quiz` and `explain` use the same window as `probe`.
+| Phase | Stage | Shortest silence before a reply | Longest silence in an unfinished answer |
+| --- | --- | --- | --- |
+| `pretest` | `pretest` | 1.2 s | 6 s |
+| `recall` | `grill` | 2.2 s | 12 s |
+| `probe` | `grill` | 1.2 s | 6 s |
+| `quiz` | `grill` | 1.2 s | 2.5 s |
+| `explain` | `grill` | 1.5 s | 10 s |
+| `repair` | `repair` | 1.5 s | 10 s |
+
+- After the longest silence, Feynman says "Go on, I am listening", at most twice in one answer. Then 6 more seconds of silence end the answer. A `quiz` answer is taken as it is, without the nudge. "Let me think" doubles the longest silence.
+- The server keeps listening while `avatar` is `thinking`. If the learner goes on, it drops the reply, sends `avatar: listening` and `transcript` with `resumed`, and then thinks again. This ends at `speech.start`.
+- `done` ends the answer at once.
+- When Prism fails, the sound decides, after a longer wait.
+
+The server moves from `recall` to the later steps by itself.
 
 `wss://<origin>/api/dictate` fills in the topic box before there is a session. It takes the same mic audio and `done`, sends `transcript` messages, and closes after the final one.
 

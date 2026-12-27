@@ -28,6 +28,7 @@ from fastapi.responses import HTMLResponse, Response  # noqa: E402
 
 from backend import main  # noqa: E402
 from backend.voice.mock import MockSpeech  # noqa: E402
+from backend.voice.turns import Heard  # noqa: E402
 
 
 def to_24k(pcm: bytes) -> bytes:
@@ -62,9 +63,9 @@ class EchoSpeech(MockSpeech):
                 frames.append(await asyncio.wait_for(audio.get(), 0.25))
             except asyncio.TimeoutError:
                 continue
-            yield f"Recording: {len(frames) / 10:.1f}s", False
+            yield Heard("words", f"Recording: {len(frames) / 10:.1f}s")
         self.recording = b"".join(frames)
-        yield f"Recorded {len(frames) / 10:.1f}s. Playing it back next.", True
+        yield Heard("end", f"Recorded {len(frames) / 10:.1f}s. Playing it back next.")
 
 
 @main.app.get("/", include_in_schema=False)

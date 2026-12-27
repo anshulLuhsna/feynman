@@ -9,7 +9,8 @@ uv run pytest && node --test tests/
 
 - `contract.py`: shared types and session store. Matches [docs/CONTRACT.md](../docs/CONTRACT.md).
 - `main.py`: REST, the voice WebSocket and the built UI from `frontend/out`.
-- `voice/engine.py`: runs a session over the WebSocket. `voice/sarvam.py` is real speech and `voice/mock.py` is scripted speech.
+- `cloud.py`: shares sessions, uploads and notes between servers on Vercel. It does nothing anywhere else.
+- `voice/engine.py`: runs a session over the WebSocket. `voice/sarvam.py` is real speech and `voice/mock.py` is scripted speech. `voice/turns.py` decides when the learner has finished, with `voice/smart_turn/` (how it sounds, a local model) and `voice/prism.py` (what it says, with Sarvam Prism).
 - `grill/`: what Feynman asks next, gap repair, grading and the mastery gate. `real.py` uses the models and `script.py` is for mock mode.
 - `stub_brain.py`: canned research, notes and graph.
 

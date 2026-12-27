@@ -6,6 +6,8 @@ import struct
 import wave
 from collections.abc import AsyncIterator
 
+from backend.voice.turns import Heard
+
 RATE = 24000
 
 ANSWERS = {
@@ -55,8 +57,8 @@ class MockSpeech:
             await asyncio.sleep(0.02 / self.speed)
             yield chunk
 
-    async def listen(self, phase: str, audio: asyncio.Queue, done: asyncio.Event) -> AsyncIterator[tuple[str, bool]]:
-        """Yield (text, final). Speaks a scripted answer, and stops early on "I'm done"."""
+    async def listen(self, phase: str, audio: asyncio.Queue, done: asyncio.Event) -> AsyncIterator[Heard]:
+        """Speaks a scripted answer, and stops early on "I'm done"."""
         answers = ANSWERS[phase]
         words = answers[self.used.get(phase, 0) % len(answers)].split()
         self.used[phase] = self.used.get(phase, 0) + 1
@@ -65,8 +67,8 @@ class MockSpeech:
                 await asyncio.wait_for(done.wait(), 0.3 / self.speed)
                 break
             except asyncio.TimeoutError:
-                yield " ".join(words[:i]), False
-        yield " ".join(words), True
+                yield Heard("words", " ".join(words[:i]))
+        yield Heard("end", " ".join(words))
 
     async def close(self) -> None:
         pass

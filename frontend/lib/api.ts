@@ -8,6 +8,7 @@ export function apiBase(): string {
 async function check(response: Response): Promise<Response> {
   if (response.ok) return response;
   const data = await response.json().catch(() => null);
+  if (response.status === 413 && !data?.error) throw new Error("That file is too big for this site. Add one under 4 MB.");
   throw new Error(data?.error?.message || `Request failed (${response.status})`);
 }
 

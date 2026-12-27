@@ -9,6 +9,8 @@ const PLAYBACK_RATE = 24000;
 const RECONNECT_DELAYS = [300, 1000, 2000, 4000, 8000];
 // Closed on purpose by the server: not available, unknown session, or opened in another tab.
 const FINAL_CLOSE_CODES = [1000, 4001, 4004, 4009];
+// The host limits how long a connection can last, so the server asks for a new one now and then.
+const MOVED = 4010;
 
 /**
  * Runs in the audio thread. Resamples the mic to 16 kHz and posts 100 ms PCM frames.
@@ -383,7 +385,8 @@ export class VoiceClient {
   // ---------- connection ----------
 
   private connect(): void {
-    this.status(this.failures ? "reconnecting" : "connecting");
+    if (!this.socket) this.status("connecting");
+    else if (this.failures) this.status("reconnecting");
     const base = new URL(this.options.baseUrl ?? location.origin);
     base.protocol = base.protocol === "https:" ? "wss:" : "ws:";
     base.pathname = `/api/sessions/${encodeURIComponent(this.options.sessionId)}/voice`;
@@ -399,6 +402,7 @@ export class VoiceClient {
     socket.onclose = ({ code }) => {
       if (socket !== this.socket || this.closed) return;
       this.stopSpeech();
+      if (code === MOVED) return this.connect();
       const delay = RECONNECT_DELAYS[this.failures++];
       if (FINAL_CLOSE_CODES.includes(code) || delay === undefined) {
         if (code === 4009) {

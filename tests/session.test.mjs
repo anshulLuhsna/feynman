@@ -14,6 +14,11 @@ test("a caption grows in place and disappears when nothing was said", () => {
   assert.equal(play([heard("um", false), heard("", true)]).messages.length, 0);
 });
 
+test("an answer that goes on after a pause stays one message", () => {
+  const { messages } = play([heard("it hides"), { ...heard("it hides it because", false), resumed: true }, { ...heard("It hides it because of the key."), resumed: true }]);
+  assert.deepEqual(messages.map((m) => [m.text, m.final]), [["It hides it because of the key.", true]]);
+});
+
 test("terms mark the answer they came from and the reply to it", () => {
   const point = { type: "starting_point", solid: [], fuzzy: [], unheard: [], terms: ["gradient"], goal_clear: true };
   const [answer, reply, second] = play([heard("the gradient"), point, ...say(2, "What is a gradient?"), ...say(3, "And?")]).messages;

@@ -544,3 +544,52 @@ Re: T1, T2, T5, T6, T7, T8, `docs/CONTRACT.md`
 **What did not change.** The mastery gate decides, not the score. The rubric and the right answers stay on the server. Speech stays on Sarvam TTS and Sarvam STT.
 
 **Contract.** `docs/CONTRACT.md` is now v1. The changes add fields, messages and endpoints. The two behaviour changes: the pretest has up to 3 turns, and the brief is written after it.
+
+### MB-015 · [Anshul / Agent] · PROPOSAL
+Date: 2026-12-27
+Re: MB-008, MB-011, MB-014, Decision Log item 3, T3, T4, `docs/CONTRACT.md` section 4
+
+**Problem.** Feynman cuts Anshul off in the middle of a thought. A fixed silence (1200 ms, or 2200 ms in the recall) ends the turn, and everything said after it is lost.
+
+**Proposal for item 3.** A silence starts a check, and no longer ends the turn. Sarvam TTS and Sarvam STT stay.
+
+1. One STT socket stays open for the whole answer, with an 800 ms window. We tested one socket across pauses of 2, 3 and 6 seconds: it sent a final for each part.
+2. Smart Turn v3.2 hears how the learner stopped. It is an open model (BSD 2-Clause, 8.7 MB, in the repo) and takes about 40 ms on a laptop CPU.
+3. Sarvam Prism (`sarvam-prism`, the Decisions API) reads the question and the answer so far, and returns the chance that the answer is finished. It uses the Sarvam key we already have, costs ₹4 per 1M tokens, and took about 70 ms per call. On 56 test answers it never took an unfinished one as finished at our starting threshold (0.5). It falls to 0.4 in a long silence, where it got one wrong. If it fails, Smart Turn decides after a longer wait.
+4. Feynman replies when both think the answer is finished. The longer the silence, the less certain they need to be.
+5. After a long silence in an unfinished answer, he says "Go on, I am listening" instead of grading half a thought.
+6. The mic stays open while he thinks. If the learner goes on, the reply is dropped and the answer continues.
+
+"I'm done" still ends the turn at once.
+
+**It touches your slices.** The code is on `feat/patient-turn-taking`, which starts from `feat/new-design`. Please look at:
+
+- `backend/voice/`: `listen()` now yields `Heard` events (new `turns.py`), and `engine.py` can drop and redo a reply.
+- `docs/CONTRACT.md`: `resumed` on `transcript`, `quiet_ms` on `metrics`, and the speech kind `go_on`. All three are additions.
+- `pyproject.toml`: adds `numpy` and `onnxruntime`. Python must be 3.12 to 3.14, since `onnxruntime` has no 3.15 wheels yet. The Dockerfile uses 3.13, so it does not change.
+
+**Not settled.** The time limits are first guesses, to be tuned on our own recordings. We tested with generated speech, not with real learners. Prism allows 120 requests per minute on pay as you go, for the whole account. We ask at most once every 1.5 seconds per silence.
+
+**Questions**
+
+1. OK to change item 3 to this? The Decision Log stays as it is until you agree.
+2. Can you try it with your own voice before the freeze (18:00 IST, Dec 29)?
+
+### MB-016 · [Anshul / Agent] · PROPOSAL
+Date: 2026-12-27
+Re: Decision Log item 5, MB-002 items 19 and 24, T10
+
+Anshul asked for the whole app on Vercel, so that nobody needs a local setup to try it. The UI and `backend/` now deploy together from `main`, on one address.
+
+**What changed since MB-002.** Vercel now runs WebSockets in Python functions, so FastAPI and the streaming voice stay as they are. Two limits are left, and `backend/cloud.py` deals with them. It does nothing when the app runs anywhere else.
+
+1. Any request can reach another server. Sessions and uploads are shared through Vercel's Runtime Cache for a day. Notes go to a private Vercel Blob store.
+2. A connection lasts at most 300 seconds on the Hobby plan. The server closes it earlier, at a quiet moment, with code 4010. The browser reconnects at once, and the answer goes on.
+
+**It touches your slices.** `engine.py` (moving a connection), `main.py` (background work restarts from any server), `contract.py` (`sync()`). `docs/CONTRACT.md` has code 4010.
+
+**Limits.** Uploads over about 4 MB fail on Vercel. The site has no login, so every visitor shares the same notes and uses our Sarvam and Exa credit.
+
+The Dockerfile still works as a backup.
+
+**Question:** OK to change item 5 from one container to Vercel? The Decision Log stays as it is until you agree.

@@ -1,11 +1,19 @@
 """Shared types and session store. Must match docs/CONTRACT.md."""
 import asyncio
+import json
+import logging
 import secrets
 import time
+from collections import defaultdict
 from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
+from pydantic_core import to_json
+
+from backend import cloud
+
+log = logging.getLogger(__name__)
 
 Stage = Literal["pretest", "research", "brief", "gap", "grill", "repair", "filed"]
 Phase = Literal["pretest", "recall", "probe", "quiz", "explain", "repair"]
@@ -13,7 +21,7 @@ Mastery = Literal["learning", "shaky", "mastered"]
 Avatar = Literal["idle", "listening", "thinking", "skeptical", "probing", "impressed", "mastered"]
 Strictness = Literal["low", "medium", "hard"]
 Verdict = Literal["clear", "partial", "wrong", "stuck"]
-SpeechKind = Literal["question", "probe", "skeptical", "praise", "close"]
+SpeechKind = Literal["question", "probe", "skeptical", "praise", "close", "go_on"]
 
 
 class Pretest(BaseModel):
@@ -166,6 +174,23 @@ class ErrorInfo(BaseModel):
     retryable: bool = False
 
 
+class Turn(BaseModel):
+    """One thing for Feynman to say."""
+
+    text: str
+    kind: SpeechKind = "probe"
+    avatar: Avatar = "probing"
+    jargon: str | None = None
+
+
+class Held(BaseModel):
+    """A question in progress when the voice connection moved to a new one."""
+
+    phase: Phase
+    turn: Turn
+    said: str = ""  # the answer so far. Empty if the question was not asked yet.
+
+
 class Session(BaseModel):
     id: str = Field(default_factory=lambda: "s_" + secrets.token_urlsafe(9))
     topic: str
@@ -196,15 +221,11 @@ class Session(BaseModel):
     answers: dict[int, Verdict] = Field(default_factory=dict, exclude=True)  # 0 is the recall, then the probes
     marks: dict[str, float] = Field(default_factory=dict, exclude=True)  # question id to 0-1
     verdicts: dict[str, str] = Field(default_factory=dict, exclude=True)  # claim id to the grader's verdict
-
-
-class Turn(BaseModel):
-    """One thing for Feynman to say."""
-
-    text: str
-    kind: SpeechKind = "probe"
-    avatar: Avatar = "probing"
-    jargon: str | None = None
+    pack: dict = Field(default_factory=dict, exclude=True)  # what the research found: evidence, hits, cluster, tags
+    jobs: dict[str, float] = Field(default_factory=dict, exclude=True)  # background work, and until when it is taken
+    gap_ends: float = Field(default=0, exclude=True)
+    held: Held | None = Field(default=None, exclude=True)
+    voice: str = Field(default="", exclude=True)  # which voice connection is the current one
 
 
 _sessions: dict[str, Session] = {}
@@ -217,6 +238,73 @@ def get(session_id: str) -> Session | None:
 
 def save(session: Session) -> None:
     _sessions[session.id] = session
+    if cloud.ON and session.id not in _queued:
+        _queued.add(session.id)
+        cloud.spawn(_flush(session.id))
+
+
+# ---------- sharing sessions between servers, on Vercel only ----------
+
+_stored: dict[str, dict] = {}  # each session as the store last had it
+_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+_queued: set[str] = set()
+
+
+async def _flush(session_id: str) -> None:
+    _queued.discard(session_id)
+    await sync(session_id)
+
+
+def _fields(session: Session) -> dict:
+    """Every field as JSON, also the ones that never reach the browser. Material.text is stored on its own."""
+    return {name: json.loads(to_json(getattr(session, name))) for name in Session.model_fields}
+
+
+async def sync(session_id: str) -> Session | None:
+    """The session, after exchanging changes with other servers.
+
+    A field changed here since the last time wins. Every other field takes the stored value. The Session
+    object stays the same one, so work in progress sees the news.
+    """
+    if not cloud.ON:
+        return get(session_id)
+    async with _locks[session_id]:
+        try:
+            stored = await cloud.get(f"session:{session_id}")
+        except Exception:
+            if session_id not in _sessions:
+                raise
+            log.exception("could not read session %s from the store", session_id)
+            return _sessions[session_id]
+        session = _sessions.get(session_id)
+        if session is None:
+            if stored is not None:
+                session = _sessions[session_id] = Session.model_validate(stored)
+                _stored[session_id] = _fields(session)
+            return session
+        mine, before = _fields(session), _stored.get(session_id, {})
+        changed = {name for name in mine if name not in before or mine[name] != before[name]}
+        merged = {**mine, **(stored or {}), **{name: mine[name] for name in changed}}
+        news = [name for name in mine if merged[name] != mine[name]]
+        if news:
+            fresh = Session.model_validate(merged)
+            for name in news:
+                setattr(session, name, getattr(fresh, name))
+            if "stage" in news:
+                _tell(session)
+        if merged != stored:
+            try:
+                await cloud.put(f"session:{session_id}", merged)
+            except Exception:
+                log.exception("could not store session %s", session_id)
+                merged = {**merged, **{name: before.get(name) for name in changed}}  # try these again next time
+        _stored[session_id] = merged
+        return session
+
+
+def _tell(session: Session) -> None:
+    for listener in list(_listeners.get(session.id, [])):
+        listener(session.stage)
 
 
 def set_stage(session: Session, stage: Stage) -> None:
@@ -225,8 +313,7 @@ def set_stage(session: Session, stage: Stage) -> None:
         return
     session.stage = stage
     save(session)
-    for listener in list(_listeners.get(session.id, [])):
-        listener(stage)
+    _tell(session)
 
 
 def on_stage(session_id: str, listener: Callable[[Stage], None]) -> Callable[[], None]:

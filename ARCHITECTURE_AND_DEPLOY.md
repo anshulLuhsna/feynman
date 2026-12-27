@@ -185,6 +185,16 @@ Exit: full demo flow on the hosted URL.
 - Still need a persistent volume for notes.
 - WebSocket support must be confirmed on the chosen host.
 
+### Vercel (proposed in MB-016)
+
+`vercel.json` deploys two services on one address: `ui` (the static export of `frontend/`) and `api` (`backend.main:app`, for everything under `/api/`). A push to `main` goes live, and every other branch gets a preview.
+
+- Environment variables in the Vercel project: `SARVAM_API_KEY` and `EXA_API_KEY`. Connecting the private Blob store adds its own.
+- Sessions and uploads are in Vercel's Runtime Cache for a day. Notes are in the Blob store `feynman-notes`, one file per environment. See `backend/cloud.py`.
+- A connection lasts at most 300 seconds, so the server moves the voice to a new one before that (close code 4010).
+- Uploads are limited to about 4 MB.
+- Functions run in Mumbai (`bom1`).
+
 ### Option C notes
 
 - Use for local development and as a live-demo fallback.
