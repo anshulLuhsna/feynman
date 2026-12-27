@@ -93,14 +93,15 @@ export function ButtonLink({ href, kind, size, icon, after, wide, children, down
 const square =
   "inline-flex items-center justify-center rounded-xl border border-line bg-card p-0 text-ink2 no-underline transition-colors hover:border-edge hover:text-ink2";
 
-export function IconButton({ icon, label, size = "h-10 w-10", ...rest }: {
+export function IconButton({ icon, label, size = "h-10 w-10", glyph = 20, ...rest }: {
   icon: IconName;
   label: string;
   size?: string;
+  glyph?: number;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
     <button type="button" aria-label={label} title={label} {...rest} className={`${square} ${size}`}>
-      <Icon name={icon} size={20} />
+      <Icon name={icon} size={glyph} />
     </button>
   );
 }

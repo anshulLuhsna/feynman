@@ -1,30 +1,21 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui";
 import type { VoiceSession } from "./useVoiceSession";
 
 const BARS = [28, 20, 25, 24, 21, 27, 17, 29, 12, 29, 13, 29, 18, 27, 22, 24, 26, 20, 28, 15, 29, 10];
 const pill = "inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-card px-5 text-[16px] max-sm:px-3.5 max-sm:text-[15px] font-semibold leading-none";
 
-/** The bar at the bottom of every session screen: type, talk or end. */
-export function Dock({ voice, topic, since, onEnd, sticky, above }: {
+/** Type, talk or end. It closes the conversation column, or as a `bar` it stays at the bottom of the window. */
+export function Dock({ voice, onEnd, bar, above }: {
   voice: VoiceSession;
-  topic: string;
-  since: number;
   onEnd: () => void;
-  sticky?: boolean;
+  bar?: boolean;
   above?: ReactNode; // toasts
 }) {
   const { status, speaking, listening, canType, micOn, blocked, typing, level, state } = voice;
-  const [minutes, setMinutes] = useState(1);
   const [text, setText] = useState("");
-  useEffect(() => {
-    const tick = () => setMinutes(Math.max(1, Math.round((Date.now() / 1000 - since) / 60)));
-    tick();
-    const timer = setInterval(tick, 15000);
-    return () => clearInterval(timer);
-  }, [since]);
 
   const active = listening && micOn;
   const off = status === "off" || status === "closed";
@@ -43,7 +34,7 @@ export function Dock({ voice, topic, since, onEnd, sticky, above }: {
   };
 
   return (
-    <div className={`flex-none border-t border-line bg-card px-8 py-4 max-sm:px-4 max-sm:py-3 ${sticky ? "sticky bottom-0 z-10" : "relative z-10"}`}>
+    <div className={`z-10 flex-none border-t border-line ${bar ? "sticky bottom-0 bg-card px-8 py-4 max-sm:px-4 max-sm:py-3" : "relative pt-4 max-sm:pt-3"}`}>
       {above && <div className="pointer-events-none absolute inset-x-0 bottom-full flex flex-col items-center gap-3 px-6 pb-4 max-sm:px-4">{above}</div>}
       <div className="mx-auto flex max-w-[1120px] flex-col gap-3">
         {typing && talks && (
@@ -75,10 +66,8 @@ export function Dock({ voice, topic, since, onEnd, sticky, above }: {
             </button>
           </form>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-5 max-sm:justify-center max-sm:gap-3">
-          <div className="flex min-w-0 flex-[1_1_220px] items-center gap-2.5 max-sm:hidden">
-            <span className="truncate text-[14px] text-mute">{topic} · {minutes} min</span>
-          </div>
+        <div className={`flex items-center justify-between max-sm:flex-wrap max-sm:justify-center max-sm:gap-3 ${bar ? "gap-5" : "gap-3"}`}>
+          <div className="min-w-0 flex-1 max-sm:hidden" />
           <button type="button" onClick={voice.toggleTyping} className={`${pill} border border-ink2 text-ink2 hover:bg-sand`}>
             <Icon name={typing ? "mic" : "keyboard"} size={20} />
             {typing ? "Talk instead" : "Type instead"}
@@ -105,7 +94,7 @@ export function Dock({ voice, topic, since, onEnd, sticky, above }: {
             </svg>
             End
           </button>
-          <div role="status" className="flex min-w-0 flex-[1_1_220px] flex-col justify-center gap-1 max-sm:basis-full max-sm:items-center">
+          <div role="status" className="flex min-w-0 flex-1 flex-col justify-center gap-1 max-sm:basis-full max-sm:items-center">
             <span className={`text-[14px] ${active ? "font-semibold text-ink" : "text-mute"}`}>{hint}</span>
             {active && (
               <div aria-hidden="true" className="flex h-[30px] items-center gap-[3px]">

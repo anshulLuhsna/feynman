@@ -16,7 +16,6 @@ export type ServerEvent =
   | ({ type: "progress" } & Progress)
   | { type: "question"; question: Question; n: number; of: number }
   | ({ type: "graded" } & Graded)
-  | { type: "visual" }
   | { type: "mic"; on: boolean }
   | { type: "jargon"; phrase: string }
   | { type: "gap"; gap: Gap }

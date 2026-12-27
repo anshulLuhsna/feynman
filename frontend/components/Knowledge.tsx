@@ -5,7 +5,7 @@ import { Alert, Badge, Button, ButtonLink, CARD, Icon, IconLink, Notice, Page, T
 import { Trouble } from "@/components/ui/Trouble";
 import { problemOf, type Problem } from "@/lib/problem";
 import { Spot } from "@/components/ui/Art";
-import { inline, Prose } from "@/components/ui/Prose";
+import { inline } from "@/components/ui/Prose";
 import { getFolder, getGraph, getNote } from "@/lib/api";
 import type { GraphNode, GraphPayload, Note } from "@/lib/contract";
 import { BOX, clusterColors, layout, reviseIn, shortDate, type Place } from "@/lib/graph";
@@ -113,14 +113,15 @@ export function Knowledge() {
               ))}
             </div>
           </div>
-          {graph && (view === "graph"
-            ? <Graph graph={graph} picked={picked} faded={(n) => !matches(n)} onPick={pick} />
-            : <List nodes={nodes} picked={picked} onPick={pick} />)}
+          <div className="flex items-stretch gap-5 max-[1200px]:flex-col">
+            <div className="flex min-w-0 flex-1 flex-col gap-4">
+              {graph && (view === "graph"
+                ? <Graph graph={graph} picked={picked} faded={(n) => !matches(n)} onPick={pick} />
+                : <List nodes={nodes} picked={picked} onPick={pick} />)}
+            </div>
+            {chosen && (chosen.stub ? <Stub node={chosen} /> : <Preview key={chosen.slug} node={chosen} onPick={pick} />)}
+          </div>
         </section>
-
-        <div className="min-w-0 max-w-[420px] flex-[1_1_340px] max-[1180px]:max-w-none">
-          {chosen && (chosen.stub ? <Stub node={chosen} /> : <Panel key={chosen.slug} node={chosen} onPick={pick} />)}
-        </div>
       </main>
     </Page>
   );
@@ -305,25 +306,33 @@ function List({ nodes, picked, onPick }: { nodes: GraphNode[]; picked: string | 
   );
 }
 
+const PREVIEW = `${CARD} flex min-w-0 flex-[0_0_360px] flex-col gap-[18px] px-[22px] py-5 max-[1200px]:flex-auto`;
+const REST = "flex flex-1 flex-col gap-4 border-t border-line pt-4";
+
 function Stub({ node }: { node: GraphNode }) {
   const { begin, busy, trouble } = useReview();
   return (
-    <div className={`${CARD} flex flex-col gap-3.5 p-[22px]`}>
-      <span className="font-mono text-[13px] text-mute">{node.slug}.md</span>
-      <div><Badge>No note yet</Badge></div>
-      <h2 className="m-0 text-[26px] leading-[1.3]">{node.title}</h2>
-      <p className="m-0 text-[15px] leading-[1.7] text-ink2">One of your notes points here, but you have not explained this topic yet.</p>
-      <div className="border-t border-line pt-3.5">
-        <Button kind="primary" size="small" icon="mic" disabled={busy} onClick={() => begin({ topic: node.title })}>
-          {busy ? "Starting…" : "Learn this"}
-        </Button>
+    <section aria-label="Note preview" className={PREVIEW}>
+      <div className="flex flex-col items-start gap-2.5">
+        <span className="max-w-full truncate font-mono text-[13px] text-mute">{node.slug}.md</span>
+        <Badge>No note yet</Badge>
+        <h2 className="m-0 text-[24px] leading-[1.3]">{node.title}</h2>
+        <p className="m-0 text-[15px] leading-[1.7] text-ink2">One of your notes points here, but you have not explained this topic yet.</p>
       </div>
-      {trouble}
-    </div>
+      <div className={REST}>
+        <div className="mt-auto">
+          <Button kind="primary" size="small" icon="mic" disabled={busy} onClick={() => begin({ topic: node.title })}>
+            {busy ? "Starting…" : "Learn this"}
+          </Button>
+        </div>
+        {trouble}
+      </div>
+    </section>
   );
 }
 
-function Panel({ node, onPick }: { node: GraphNode; onPick: (slug: string) => void }) {
+/** The start of a note, next to the graph. The whole note is one click away. */
+function Preview({ node, onPick }: { node: GraphNode; onPick: (slug: string) => void }) {
   const [note, setNote] = useState<Note | null>(null);
   const [failed, setFailed] = useState("");
   const load = () => {
@@ -333,16 +342,22 @@ function Panel({ node, onPick }: { node: GraphNode; onPick: (slug: string) => vo
   const { begin, busy, trouble } = useReview();
   useEffect(load, [node.slug]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!note) return <div className={`${CARD} min-h-[320px] p-[22px] text-[15px] text-mute`}>{failed ? <div className="flex flex-col items-start gap-3.5"><Alert>{failed}</Alert><Button size="small" icon="refresh" onClick={load}>Try again</Button></div> : "Opening the note…"}</div>;
+  if (!note) {
+    return (
+      <section aria-label="Note preview" className={`${PREVIEW} min-h-[320px] items-start text-[15px] text-mute`}>
+        {failed ? <><Alert>{failed}</Alert><Button size="small" icon="refresh" onClick={load}>Try again</Button></> : "Opening the note…"}
+      </section>
+    );
+  }
 
-  const { body, sources } = splitSources(note.markdown);
-  const blocks = parseMarkdown(body).filter((b) => b.type !== "h1");
+  const blocks = parseMarkdown(splitSources(note.markdown).body).filter((b) => b.type !== "h1");
   const lead = blocks[0]?.type === "p" ? blocks[0].text : "";
+  const lines = blocks.slice(lead ? 1 : 0).flatMap((b) => ("items" in b ? b.items : b.type === "p" ? [b.text] : []));
   const mastered = node.mastery === "mastered";
   const revise = reviseIn(note.frontmatter.next_review);
   return (
-    <div className={`${CARD} p-[22px]`}>
-      <div className="flex flex-col gap-3.5">
+    <section aria-label="Note preview" className={PREVIEW}>
+      <div className="flex min-w-0 flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="truncate font-mono text-[13px] text-mute">{note.path}</span>
           <IconLink icon="out" label="Open full note" size="h-9 w-9 flex-none" href={`/note/?slug=${node.slug}`} />
@@ -355,22 +370,15 @@ function Panel({ node, onPick }: { node: GraphNode; onPick: (slug: string) => vo
           </Badge>
           {revise && <Badge icon="replay">{revise}</Badge>}
         </div>
-        <h2 className="m-0 text-[26px] leading-[1.3]">{node.title}</h2>
+        <h2 className="m-0 text-[24px] leading-[1.3]">{node.title}</h2>
         {lead && <p className="m-0 text-[16px] font-semibold leading-[1.65] text-ink">{inline(lead, "panel")}</p>}
-        <Prose blocks={lead ? blocks.slice(1) : blocks} style="panel" />
-        {sources.length > 0 && (
-          <div className="flex flex-col gap-1.5 border-t border-line pt-3">
-            <span className="text-[13px] font-bold text-ink">Sources</span>
-            <ol className="m-0 flex list-decimal flex-col gap-0.5 pl-5">
-              {sources.map((s, i) => (
-                <li key={i} className="text-[13px] leading-[1.5] text-ink2">
-                  {s.url ? <a href={s.url} target="_blank" rel="noreferrer" className="text-ink2 no-underline hover:underline">{s.title}</a> : s.title}{" "}
-                  {s.detail && <span className="text-mute">· {s.detail}</span>}
-                </li>
-              ))}
-            </ol>
+        {lines.length > 0 && (
+          <div className="line-clamp-4 text-[15px] leading-[1.7] text-ink2">
+            {lines.map((line, i) => <p key={i} className="m-0">{inline(line, "panel")}</p>)}
           </div>
         )}
+      </div>
+      <div className={REST}>
         {note.linked_from.length > 0 && (
           <div className="flex flex-col gap-2">
             <span className="text-[13px] font-bold text-ink">Linked from</span>
@@ -379,13 +387,13 @@ function Panel({ node, onPick }: { node: GraphNode; onPick: (slug: string) => vo
             </div>
           </div>
         )}
-        <div className="flex flex-wrap gap-2.5 border-t border-line pt-3.5">
+        <div className="mt-auto flex flex-wrap gap-2.5">
           <Button kind="primary" size="small" icon="mic" disabled={busy} onClick={() => begin({ note_slug: node.slug, mode: "talk" })}>Talk it through</Button>
           <Button size="small" disabled={busy} onClick={() => begin({ note_slug: node.slug, mode: "test" })}>Test me</Button>
           <ButtonLink kind="quiet" size="small" icon="book" href={`/doc/?note=${node.slug}`}>Read</ButtonLink>
         </div>
         {trouble}
       </div>
-    </div>
+    </section>
   );
 }

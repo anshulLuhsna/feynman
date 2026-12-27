@@ -77,13 +77,6 @@ export function useVoiceSession(id: string, settings: Settings) {
   const onEvent = useCallback((event: ServerEvent) => {
     if (event.type === "error" && event.code === "disconnected" && !navigator.onLine) return; // the banner says so
     const { settings: chosen, micOn: open, typing: byHand, blocked: noMic } = now.current;
-    if (event.type === "visual") {
-      if (!chosen.visuals) return voice.current?.visualDone();
-      if (!now.current.session?.visual) {
-        void refresh().then((s) => (s.visual ? dispatch(event) : voice.current?.visualDone())).catch(() => voice.current?.visualDone());
-        return;
-      }
-    }
     if (event.type === "speech.start") {
       // Not when the answer looks finished: they may go on until Feynman speaks. "Go on" keeps it open too.
       if (!chosen.autoListen && open && event.kind !== "go_on") void voice.current?.setMic(false);
@@ -94,7 +87,7 @@ export function useVoiceSession(id: string, settings: Settings) {
       if (chosen.autoListen && !open && !byHand && !noMic) void voice.current?.setMic(true).catch(() => {});
     }
     dispatch(event);
-  }, [refresh]);
+  }, []);
 
   const connect = useCallback(async () => {
     voice.current?.close();
@@ -177,7 +170,7 @@ export function useVoiceSession(id: string, settings: Settings) {
     return () => window.removeEventListener("online", back);
   }, [connect]);
 
-  const waiting = status === "open" && !!phase && !finished && !speaking && !state.error && !state.visual
+  const waiting = status === "open" && !!phase && !finished && !speaking && !state.error
     && (state.avatar === "thinking" || !state.messages.length);
   const step = `${state.avatar} ${state.messages.length}`;
   const [slow, hideSlow] = useSlow(waiting, step);
@@ -260,10 +253,9 @@ export function useVoiceSession(id: string, settings: Settings) {
     state, session, missing, lost, slow: slow && !lost, hideSlow, canType, retry,
     problem, popup: problem === hidden ? null : problem, dismiss: () => setHidden(problem),
     status, speaking, listening, micOn, blocked, typing, level, replaying,
-    dispatch, refresh, connect, hold, tapMic, toggleTyping, answer, replay,
+    refresh, connect, tapMic, toggleTyping, answer, replay,
     skip: () => voice.current?.skip(),
     end: () => voice.current?.end(),
-    visualDone: () => voice.current?.visualDone(),
     speak: () => {
       setTyping(false);
       void listen(true);

@@ -33,7 +33,6 @@ try {
 | Button: End the grill | `end()` |
 | A typed answer, or a tap on a question card | `answer({ text })` or `answer({ choices })` |
 | Button: mic on or off | `setMic(true)` or `setMic(false)` |
-| The visual ended or was closed | `visualDone()` |
 | Replay something Feynman said | `recording(turn)` gives a WAV `Blob` |
 | The mic is blocked, so the learner types | `open(false)` |
 | Leaving the page | `close()` |

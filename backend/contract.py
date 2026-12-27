@@ -216,7 +216,6 @@ class Session(BaseModel):
     transcript: list[Line] = Field(default_factory=list, exclude=True)
     jargon_events: list[JargonEvent] = Field(default_factory=list, exclude=True)
     quiz: list[Question] | None = Field(default=None, exclude=True)  # None until it is written
-    visual_shown: bool = Field(default=False, exclude=True)  # it plays by itself once
     step: int = Field(default=0, exclude=True)  # how far into the test we are
     dropped: int = Field(default=0, exclude=True)  # steps that turned out not to be needed
     explained: list[str] = Field(default_factory=list, exclude=True)  # claim ids heard so far
@@ -258,7 +257,7 @@ PARTS = {
     "jobs": ("jobs", "error"),
     "note": ("note_slug", "doc_saved"),
     "voice": ("voice",),
-    "talk": ("starting_point", "transcript", "jargon_events", "visual_shown", "step", "dropped", "explained",
+    "talk": ("starting_point", "transcript", "jargon_events", "step", "dropped", "explained",
              "answers", "marks", "verdicts", "result", "held"),
 }
 

@@ -22,35 +22,21 @@ export function Parts({ score, tone, grid }: { score: Score; tone: "blue" | "gre
   );
 }
 
-/** The live score at the top of the test. */
-export function Understanding({ progress }: { progress: Progress }) {
-  const { total, line, strictness, n, of, answered } = progress;
+/** How far into the test we are. The score itself waits for the results. */
+export function TestProgress({ progress }: { progress: Progress }) {
+  const { strictness, n, of, answered } = progress;
   return (
-    <div className={`${CARD} flex flex-col gap-4 p-5`}>
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[13px] font-semibold text-mute">Understanding</span>
-          <span className="text-[15px] text-mute">
-            <span className="text-[32px] font-bold leading-[1.2] text-ink">{total}</span> of {line} needed
-          </span>
-        </div>
+    <div className={`${CARD} flex flex-col gap-3 px-5 py-4`}>
+      <div className="flex items-center justify-between gap-4">
+        <span className="text-[15px] font-semibold text-ink">
+          {answered >= of ? `All ${of} questions answered` : <>Question {n} <span className="font-medium text-mute">of about {of}</span></>}
+        </span>
         <Badge icon="sliders">Strictness: {LEVEL[strictness]}</Badge>
-      </div>
-      <div role="progressbar" aria-label="Understanding" aria-valuenow={total} aria-valuemin={0} aria-valuemax={100} className="relative h-3.5 rounded-full bg-sand">
-        <div className="absolute inset-y-0 left-0 rounded-full bg-blue transition-[width] duration-700" style={{ width: `${total}%` }} />
-        <div aria-hidden="true" className="absolute -bottom-[5px] -top-[5px] w-0.5 bg-ink" style={{ left: `${line}%` }} />
-      </div>
-      <div className="flex justify-between gap-3 text-[13px] text-mute">
-        <span>{answered >= of ? `All ${of} questions answered` : `Question ${n} of about ${of}`}</span>
-        <span>Mastery line at {line}</span>
       </div>
       <div aria-hidden="true" className="flex gap-1">
         {Array.from({ length: of }, (_, i) => (
           <span key={i} className={`h-2 flex-1 rounded-full border ${i < answered ? "border-blue bg-blue" : i === answered ? "border-blue bg-blue-tint" : "border-line bg-sand"}`} />
         ))}
-      </div>
-      <div className="border-t border-line pt-3.5">
-        <Parts score={progress} tone="blue" grid="gap-x-5 gap-y-3.5 [grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))]" />
       </div>
     </div>
   );

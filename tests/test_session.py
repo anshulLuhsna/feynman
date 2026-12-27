@@ -58,8 +58,6 @@ def play(ws, stop, on_event=lambda e: None):
         on_event(e)
         if e["type"] == "speech.end" and not e["interrupted"]:
             ws.send_json({"type": "playback.done", "turn": e["turn"]})
-        if e["type"] == "visual":
-            ws.send_json({"type": "visual.done"})
         if stop(e):
             return events
 
@@ -101,7 +99,6 @@ def test_full_session(client):
         graded = [e for e in events if e["type"] == "graded"]
         assert [g["ok"] for g in graded] == [True, False, True, True]
         assert graded[1]["chosen"] == [0, 3] and graded[1]["correct"] == [0, 2, 3]
-        assert [e["type"] for e in events].count("visual") == 1  # only after the miss
         progress = [e for e in events if e["type"] == "progress"]
         assert [p["n"] for p in progress] == sorted(p["n"] for p in progress)
         assert all(p["total"] < p["line"] for p in progress)
