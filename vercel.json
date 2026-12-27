@@ -1,14 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["bom1"],
+  "regions": [
+    "bom1"
+  ],
   "services": {
     "ui": {
       "root": "frontend",
-      "framework": null,
-      "installCommand": "npm ci",
-      "buildCommand": "npm run build",
-      "outputDirectory": "out",
-      "trailingSlash": true
+      "framework": "nextjs"
     },
     "api": {
       "root": ".",
@@ -23,7 +21,17 @@
     }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": { "service": "api" } },
-    { "source": "/(.*)", "destination": { "service": "ui" } }
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "api"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "ui"
+      }
+    }
   ]
 }
