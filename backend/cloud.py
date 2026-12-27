@@ -59,14 +59,14 @@ _seen: dict[str, str] = {}  # the notes as this server last saw them in the stor
 
 
 def _blob_name() -> str:
-    return f"knowledge/{os.getenv('VERCEL_ENV', 'development')}.json"
+    return f"notes/{os.getenv('VERCEL_ENV', 'development')}.json"
 
 
 async def _stored_notes() -> dict[str, str]:
     from vercel import blob
 
     try:
-        found = await get("notes")
+        found = await get(_blob_name())
         if found:
             return found
     except Exception:
@@ -111,6 +111,6 @@ async def push_notes(root: Path) -> None:
                         content_type="application/json", allow_overwrite=True, cache_control_max_age=60)
     _seen = merged
     try:
-        await put("notes", merged)
+        await put(_blob_name(), merged)
     except Exception:
         log.exception("the cache did not take the notes")

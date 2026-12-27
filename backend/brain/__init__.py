@@ -118,8 +118,9 @@ async def prepare(session: Session) -> None:
     data = await llm.complete_json(_prepare_prompt(session, evidence), name="feynman_prepare", schema=PREPARE_SCHEMA)
     if data:
         rubric = _rubric_from(data, rubric)
-        cluster = str(data.get("cluster") or cluster)
-        tags = [str(tag) for tag in (data.get("tags") or tags)][:8]
+        # A model sometimes answers "..." here. With "General", the finished note picks its own folder.
+        cluster = str(data.get("cluster") or "").strip(". ") or "General"
+        tags = [x for tag in data.get("tags") or [] if (x := str(tag).strip(". "))][:8] or tags
     session.rubric = rubric
     session.pack = {"cluster": cluster, "tags": tags, "hits": hits, "evidence": evidence}
     save(session)

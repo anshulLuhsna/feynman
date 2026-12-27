@@ -146,6 +146,17 @@ def test_prepare_uses_exa_and_sarvam(vault, monkeypatch):
     assert session.brief.sources[0].detail == "example.com"
 
 
+def test_a_placeholder_never_names_a_folder(vault, monkeypatch):
+    async def lazy(*_, **__):
+        return {**PREPARE_JSON, "cluster": "...", "tags": ["...", "keys"]}
+
+    monkeypatch.setattr(llm, "complete_json", lazy)
+    session = _session()
+    session.source_text = "A lock needs a key."
+    asyncio.run(brain.prepare(session))
+    assert session.pack["cluster"] == "General" and session.pack["tags"] == ["keys"]
+
+
 def test_prepare_falls_back_to_groq(vault, monkeypatch):
     monkeypatch.setenv("SARVAM_API_KEY", "sarvam-test")
     monkeypatch.setenv("GROQ_API_KEY", "groq-test")
