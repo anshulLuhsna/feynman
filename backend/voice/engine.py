@@ -15,7 +15,7 @@ from contextlib import aclosing
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.websockets import WebSocketState
 
-from backend import cloud
+from backend import cloud, failures
 from backend.contract import Gap, Held, Line, Question, Session, Turn, on_stage, save, set_stage, sync, wait_for
 from backend.grill import quiz, scoring
 from backend.voice.prism import Prism
@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 OUT_BYTES_PER_SECOND = 24000 * 2
 MAX_FRAME = 16000  # 500 ms of 16 kHz PCM, the most Sarvam accepts
 MAX_TYPED = 4000
+THINK_SECONDS = 45  # the longest a learner waits for a reply before we say so
 VISUAL_SECONDS = 120  # the longest we wait for the visual to finish
 STAGE_FOR = {"pretest": "pretest", "recall": "grill", "repair": "repair"}
 PHASE_FOR = {stage: phase for phase, stage in STAGE_FOR.items()}
@@ -202,20 +203,49 @@ class Engine:
             if stopped:
                 await self._stop_listening()
 
-    async def _attempt(self, work: Callable[[], Awaitable], code: str, message: str):
-        """Run work. If it fails, show the error and wait for Retry."""
+    async def _attempt(self, work: Callable[[], Awaitable], code: str, message: str,
+                       typed: Callable[[str], str] | None = None):
+        """Run work. If it fails, show the error and wait for Retry.
+
+        With `typed`, a typed answer also goes on, so that a broken voice does not end the session.
+        """
         while True:
             try:
                 return await work()
             except (Skipped, Ended, WebSocketDisconnect):
                 raise
-            except Exception:
+            except Exception as error:
                 log.exception("%s in session %s", code, self.session.id)
+                info = failures.explain(error, code, message, slow=typed is None)
                 await self._stop_listening()
                 self.flags["retry"].clear()
                 await self.send("avatar", state="idle")
-                await self.send("error", code=code, message=message, retryable=True)
-                await self._race(self.flags["retry"].wait(), skip=Skipped, end=Ended)
+                await self.send("error", **info.model_dump(exclude_none=True))
+                answer = await self._race(self._go_on(typed is not None), skip=Skipped, end=Ended)
+                if answer:
+                    text = await self._take_typed(answer)
+                    await self.send("avatar", state="thinking")
+                    return typed(text)
+
+    async def _go_on(self, or_typed: bool) -> dict | None:
+        """Wait for Retry, or for a typed answer."""
+        waits = [asyncio.create_task(self.flags["retry"].wait())]
+        if or_typed:
+            waits.append(asyncio.create_task(self.typed.get()))
+        try:
+            await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+            return waits[1].result() if or_typed and waits[1].done() else None
+        finally:
+            for task in waits:
+                task.cancel()
+            await asyncio.gather(*waits, return_exceptions=True)
+
+    async def _take_typed(self, answer: dict) -> str:
+        self.picked, text = answer["choices"], answer["text"]
+        self.stt_ms, self.quiet_ms, self.heard_at = 0, 0, time.monotonic()
+        if text:
+            await self.send("transcript", text=text, final=True, seconds=0, typed=True)
+        return text
 
     # ---------- one turn ----------
 
@@ -252,6 +282,11 @@ class Engine:
             await self._race(stream(), interrupt=InterruptedError)
         except InterruptedError:
             interrupted = True
+        except (WebSocketDisconnect, RuntimeError):
+            raise
+        except Exception:  # the browser must not go on waiting for sound
+            await self.send("speech.end", turn=number, interrupted=True, seconds=0)
+            raise
         await self.send("speech.end", turn=number, interrupted=interrupted,
                         seconds=round(sent / OUT_BYTES_PER_SECOND, 1))
         if not interrupted:
@@ -316,11 +351,7 @@ class Engine:
                 if resumed and not spoken.done():
                     self.said = [self.answer]  # keep what they had said before they typed or closed the mic
                 if typed.done():
-                    answer = typed.result()
-                    self.picked, text = answer["choices"], answer["text"]
-                    self.stt_ms, self.quiet_ms, self.heard_at = 0, 0, time.monotonic()
-                    if text:
-                        await self.send("transcript", text=text, final=True, seconds=0, typed=True)
+                    text = await self._take_typed(typed.result())
                     break
                 if spoken and spoken.done():
                     result, text = spoken.result()
@@ -369,7 +400,8 @@ class Engine:
             finally:
                 self.asked = None
 
-        self.answer = await self._attempt(once, "voice_failed", "The voice connection failed. Try that again.")
+        self.answer = await self._attempt(once, "voice_failed", "The voice connection failed. Try that again.",
+                                          typed=lambda text: text)
         self.session.transcript += [Line(role="feynman", phase=phase, text=turn.text),
                                     Line(role="learner", phase=phase, text=self.answer)]
         save(self.session)
@@ -381,11 +413,15 @@ class Engine:
 
         Work must read the answer from self.answer or the transcript, since it can grow.
         """
+        async def in_time():
+            async with asyncio.timeout(THINK_SECONDS):
+                return await work()
+
         while True:
             ear, called_out = self.ear, list(self.session.jargon_events)
             if ear is None:
-                return await self._attempt(work, code, message)
-            thinking = asyncio.create_task(self._attempt(work, code, message))
+                return await self._attempt(in_time, code, message)
+            thinking = asyncio.create_task(self._attempt(in_time, code, message))
             resumed = asyncio.create_task(ear.resumed.wait())
             try:
                 await asyncio.wait({thinking, resumed}, return_when=asyncio.FIRST_COMPLETED)
@@ -406,7 +442,8 @@ class Engine:
                 return f"{line.text} {await self.hear(line.phase, asked.text)}"  # after a failure and Retry
 
             self.answer = line.text = await self._attempt(
-                rest, "voice_failed", "The voice connection failed. Try that again.")
+                rest, "voice_failed", "The voice connection failed. Try that again.",
+                typed=lambda text: f"{line.text} {text}")
             save(self.session)
 
     stt_ms = quiet_ms = 0

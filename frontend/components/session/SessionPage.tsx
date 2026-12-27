@@ -4,8 +4,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, Avatar, Badge, Button, ButtonLink, CARD, Icon, Notice, Page, TopBar, type IconName, type Mood, type Tone } from "@/components/ui";
 import { Spot } from "@/components/ui/Art";
+import { Banner, Choice, RateLimit, SlowToast, Toast, Trouble } from "@/components/ui/Trouble";
 import { skipGap } from "@/lib/api";
 import type { Material, Session, StartingPoint } from "@/lib/contract";
+import { kindOf } from "@/lib/problem";
 import type { Settings } from "@/lib/settings";
 import { count, lastQuestion } from "@/lib/text";
 import { useSettings } from "@/lib/useSettings";
@@ -50,7 +52,14 @@ function Live({ id }: { id: string }) {
   const { state, session } = voice;
 
   if (voice.missing) return <Missing message={voice.missing} />;
-  if (!session) return <Page><TopBar /></Page>;
+  if (!session) {
+    return (
+      <Page>
+        <TopBar />
+        <Trouble problem={voice.popup} onRetry={voice.retry} onClose={voice.dismiss} saved="Your session is saved, so you can pick up where you stopped." />
+      </Page>
+    );
+  }
   if (state.result?.final) return <Results session={session} result={state.result} onRefresh={voice.refresh} />;
 
   const testing = ["gap", "grill", "repair"].includes(state.stage);
@@ -61,7 +70,23 @@ function Live({ id }: { id: string }) {
     else router.push("/");
   };
   const props = { voice, session, settings, still, end };
-  return testing ? <Test {...props} /> : <Probe {...props} />;
+  const heard = state.messages.findLast((m) => m.role === "learner" && m.final);
+  return (
+    <>
+      {testing ? <Test {...props} /> : <Probe {...props} />}
+      <Trouble
+        problem={voice.popup} topic={session.topic} toast={false}
+        answer={heard?.role === "learner" ? heard.text : undefined}
+        saved="Your session and everything you’ve said so far are saved, so you can pick up right where you stopped."
+        onRetry={voice.retry}
+        onType={["pretest", "grill", "repair"].includes(state.stage) ? () => {
+          voice.retry();
+          if (!voice.typing) voice.toggleTyping();
+        } : undefined}
+        onClose={voice.dismiss}
+      />
+    </>
+  );
 }
 
 type ScreenProps = { voice: VoiceSession; session: Session; settings: Settings; still: boolean; end: () => void };
@@ -70,15 +95,63 @@ function openDoc(id: string) {
   window.open(`/doc/?session=${id}`, `feynman-doc-${id}`);
 }
 
+/** The problem in its place in the conversation: after its pop-up is closed, or if it needs none. */
 function Problem({ voice }: { voice: VoiceSession }) {
   const { error } = voice.state;
-  if (!error) return null;
+  if (!error || (voice.popup && kindOf(error) !== "plain")) return null;
+  const again = error.retryable || error.code === "disconnected";
   return (
     <div className="flex flex-wrap items-center gap-2.5">
       <Alert>{error.message}</Alert>
-      {error.retryable && <Button size="small" icon="replay" onClick={voice.retry}>Try again</Button>}
-      {!error.retryable && voice.status === "closed" && <Button size="small" icon="replay" onClick={voice.connect}>Reconnect</Button>}
+      {again && <Button size="small" icon="replay" onClick={voice.retry}>Try again</Button>}
+      {!again && voice.status === "closed" && <Button size="small" icon="replay" onClick={voice.connect}>Reconnect</Button>}
     </div>
+  );
+}
+
+function Top({ voice, context }: { voice: VoiceSession; context: string }) {
+  const tryVoice = () => {
+    voice.speak();
+    if (voice.state.error) voice.retry();
+  };
+  return (
+    <>
+      <TopBar context={context} lost={voice.lost} />
+      {voice.state.voiceDown && !voice.lost && (
+        <Banner
+          tone="amber" icon="micOff" title="Voice is taking a break."
+          action={voice.typing
+            ? <Choice icon="mic" onClick={tryVoice}>Try the voice again</Choice>
+            : <Choice icon="keyboard" onClick={voice.toggleTyping}>Type instead</Choice>}
+        >
+          You can type your answers for now. Feynman will speak again when it’s back.
+        </Banner>
+      )}
+    </>
+  );
+}
+
+/** Problems that need no choice. They sit above the voice dock. */
+function Toasts({ voice, session }: { voice: VoiceSession; session: Session }) {
+  const [read, setRead] = useState(false);
+  const { popup } = voice;
+  return (
+    <>
+      {popup && kindOf(popup) === "rate" && <RateLimit problem={popup} onRetry={voice.retry} onClose={voice.dismiss} />}
+      {voice.slow && (
+        <SlowToast onClose={voice.hideSlow} onType={voice.typing ? undefined : () => {
+          voice.toggleTyping();
+          voice.hideSlow();
+        }} />
+      )}
+      {session.brief?.search_failed && !read && !voice.slow && !popup && ["pretest", "research"].includes(voice.state.stage) && (
+        <Toast tone="info" icon="link" title="Couldn’t search the web" onClose={() => setRead(true)}>
+          {session.materials.length
+            ? "Your study doc will use only what you added."
+            : "Your study doc will use what Feynman already knows, so check the facts that matter to you."}
+        </Toast>
+      )}
+    </>
   );
 }
 
@@ -124,7 +197,7 @@ function Probe({ voice, session, settings, end }: ScreenProps) {
 
   return (
     <Page fixed>
-      <TopBar context={`${session.topic} · ${ready ? "Study doc" : stage === "research" ? "Researching" : "Getting to know you"}`} />
+      <Top voice={voice} context={`${session.topic} · ${ready ? "Study doc" : stage === "research" ? "Researching" : "Getting to know you"}`} />
       <main className="mx-auto my-0 flex min-h-0 w-full max-w-[1280px] flex-1 flex-wrap items-stretch gap-8 overflow-y-auto px-8 pb-6 max-[1000px]:content-start max-sm:px-4">
         <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-[999_1_560px] flex-col gap-[22px] max-sm:flex-[999_1_280px]">
           <div className="flex items-center gap-6 pb-2 pt-7 max-sm:gap-4 max-sm:pt-4">
@@ -148,7 +221,7 @@ function Probe({ voice, session, settings, end }: ScreenProps) {
           <StartCard session={session} point={state.point} stage={stage} />
         </div>
       </main>
-      <Dock voice={voice} topic={session.topic} since={session.created_at} onEnd={end} />
+      <Dock voice={voice} topic={session.topic} since={session.created_at} onEnd={end} above={<Toasts voice={voice} session={session} />} />
     </Page>
   );
 }
@@ -227,7 +300,7 @@ function Test({ voice, session, settings, still, end }: ScreenProps) {
 
   return (
     <Page>
-      <TopBar context={`${session.topic} · ${stage === "repair" ? "Closing gaps" : "Test"}`} />
+      <Top voice={voice} context={`${session.topic} · ${stage === "repair" ? "Closing gaps" : "Test"}`} />
       <main className="mx-auto my-0 flex w-full max-w-[1280px] flex-1 flex-wrap items-start gap-8 px-8 pb-8 pt-6 max-sm:px-4">
         <section aria-label="Test conversation" className="flex min-w-0 flex-[999_1_560px] flex-col gap-[22px] max-sm:flex-[999_1_280px]">
           {progress && <Understanding progress={progress} />}
@@ -243,7 +316,7 @@ function Test({ voice, session, settings, still, end }: ScreenProps) {
           </div>
         )}
       </main>
-      <Dock voice={voice} topic={session.topic} since={session.created_at} onEnd={end} sticky />
+      <Dock voice={voice} topic={session.topic} since={session.created_at} onEnd={end} sticky above={<Toasts voice={voice} session={session} />} />
     </Page>
   );
 }

@@ -15,6 +15,10 @@ EXA_URL = "https://api.exa.ai/search"
 TIMEOUT = 12.0
 
 
+def has_key() -> bool:
+    return bool(os.getenv("EXA_API_KEY", "").strip())
+
+
 async def search(topic: str, goal: str) -> tuple[list[Source], list[dict[str, Any]], bool]:
     """Return (sources, raw hits, used_fallback)."""
     key = os.getenv("EXA_API_KEY", "").strip()

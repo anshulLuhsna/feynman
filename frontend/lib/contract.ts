@@ -37,16 +37,19 @@ export type Result = {
 
 export type SessionSettings = { strictness: Strictness; weights: Weights; voice: Voice; pace: number };
 
+/** Why something failed. The codes are in docs/CONTRACT.md section 5. */
+export type Problem = { code: string; message: string; retryable: boolean; retry_after?: number };
+
 export type Session = {
   id: string;
   topic: string;
   goal: string;
   stage: Stage;
   pretest: { question: string | null; answer: string | null };
-  brief: { markdown: string | null; sources: Source[]; cached: boolean } | null;
+  brief: { markdown: string | null; sources: Source[]; cached: boolean; search_failed?: boolean } | null;
   result: Result | null;
   note_slug: string | null;
-  error: { code: string; message: string; retryable: boolean } | null;
+  error: Problem | null;
   settings: SessionSettings;
   materials: Material[];
   starting_point: StartingPoint | null;

@@ -2,30 +2,35 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Avatar, Badge, Button, ButtonLink, CARD, Icon, Page, TopBar } from "@/components/ui";
+import { Avatar, Badge, Button, ButtonLink, CARD, Icon, Page, TopBar } from "@/components/ui";
+import { Banner, Choice } from "@/components/ui/Trouble";
 import { Rays } from "@/components/ui/Art";
 import { fileSession, getNote } from "@/lib/api";
 import type { Note, Result, Session } from "@/lib/contract";
 import { count } from "@/lib/text";
+import { problemOf, type Problem } from "@/lib/problem";
 import { useReview } from "@/lib/useReview";
 import { LEVEL, Parts } from "./Score";
 
 export function Results({ session, result, onRefresh }: { session: Session; result: Result; onRefresh: () => Promise<Session> }) {
   const router = useRouter();
   const [note, setNote] = useState<Note | null>(null);
-  const [problem, setProblem] = useState("");
-  const { begin, busy, error } = useReview();
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [saving, setSaving] = useState(false);
+  const { begin, busy, trouble } = useReview();
   const asked = useRef(false);
 
   const file = async () => {
-    setProblem("");
+    setProblem(null);
+    setSaving(true);
     try {
       const filed = session.stage === "filed" ? session : await fileSession(session.id);
       if (filed.note_slug) setNote(await getNote(filed.note_slug));
       void onRefresh().catch(() => {});
     } catch (e) {
-      setProblem((e as Error).message);
+      setProblem(problemOf(e));
     }
+    setSaving(false);
   };
   useEffect(() => {
     if (asked.current) return;
@@ -47,6 +52,11 @@ export function Results({ session, result, onRefresh }: { session: Session; resu
   return (
     <Page>
       <TopBar context={topic} />
+      {problem && !saving && (
+        <Banner stick tone="red" icon="save" title="Your note didn’t save." action={<Choice icon="refresh" onClick={file}>Save again</Choice>}>
+          It’s still here, so nothing is lost yet.
+        </Banner>
+      )}
       <main className="flex flex-1 justify-center px-6 pb-16 pt-10 max-sm:px-4">
         <div className="flex w-full max-w-[760px] flex-col items-center gap-7 text-center">
           <div className="relative flex h-[280px] w-[280px] items-center justify-center">
@@ -107,7 +117,7 @@ export function Results({ session, result, onRefresh }: { session: Session; resu
               <div className="flex min-w-0 flex-col">
                 <span className="break-all font-mono text-[14px] font-medium">{note ? `knowledge/${note.path}` : problem ? "Your note is not saved yet" : "Writing your note…"}</span>
                 <span className="text-[13px] text-mute">
-                  {note ? `Saved just now${sources ? ` · ${count(sources, "source")} at the bottom` : ""}` : problem ? "Nothing is lost. Try again." : "This takes a few seconds"}
+                  {note ? `Saved just now${sources ? ` · ${count(sources, "source")} at the bottom` : ""}` : problem ? "Nothing is lost. Save it again above." : "This takes a few seconds"}
                 </span>
               </div>
             </div>
@@ -118,9 +128,8 @@ export function Results({ session, result, onRefresh }: { session: Session; resu
                 ))}
               </div>
             )}
-            {(problem || error) && <Alert>{problem || error}</Alert>}
+            {trouble}
             <div className="flex flex-wrap gap-2.5">
-              {problem && <Button kind="primary" onClick={file}>Try again</Button>}
               {note && <ButtonLink icon="graph" href={`/knowledge/?note=${note.slug}`}>Open in knowledge</ButtonLink>}
               {note && !mastered && <Button kind="primary" icon="replay" disabled={busy} onClick={() => begin({ note_slug: note.slug, mode: "test" })}>Test me again</Button>}
               <ButtonLink kind={mastered ? "primary" : "secondary"} after="arrow" href="/">Learn something new</ButtonLink>

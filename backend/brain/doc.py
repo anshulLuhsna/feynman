@@ -6,6 +6,7 @@ import os
 import re
 from typing import Any
 
+from backend import failures
 from backend.contract import Material, Scene, Session, Source, Visual
 from backend.grill.llm import LLMError, ask_json
 from backend.grill.real import _object
@@ -94,6 +95,8 @@ Reply in JSON:
     try:
         return await ask_json(model(), system, user, DOC_SCHEMA, check, timeout=45, max_tokens=2200)
     except LLMError as error:
+        if failures.blocks(error):
+            raise
         log.warning("no study doc: %s", error)
         return None
 

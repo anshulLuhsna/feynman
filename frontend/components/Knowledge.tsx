@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Button, ButtonLink, CARD, Icon, IconLink, Notice, Page, TopBar } from "@/components/ui";
+import { Trouble } from "@/components/ui/Trouble";
+import { problemOf, type Problem } from "@/lib/problem";
 import { Spot } from "@/components/ui/Art";
 import { inline, Prose } from "@/components/ui/Prose";
 import { getFolder, getGraph, getNote } from "@/lib/api";
@@ -18,7 +20,9 @@ export function Knowledge() {
   const [picked, setPicked] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"graph" | "list">("graph");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Problem | null>(null);
+  const [closed, setClosed] = useState(false);
+  const [tries, setTries] = useState(0);
 
   useEffect(() => {
     const wanted = new URLSearchParams(window.location.search).get("note");
@@ -29,9 +33,14 @@ export function Knowledge() {
         const real = found.nodes.filter((n) => !n.stub).sort((a, b) => degree(b.slug) - degree(a.slug));
         setPicked(found.nodes.find((n) => n.slug === wanted)?.slug ?? real[0]?.slug ?? null);
       })
-      .catch((problem: Error) => setError(problem.message));
-    getFolder().then((f) => setFolder(f.path)).catch(() => {});
-  }, []);
+      .catch((problem) => setError(problemOf(problem)));
+    getFolder().then((f) => setFolder(f.path)).catch(() => {}); // only a label
+  }, [tries]);
+  const retry = () => {
+    setError(null);
+    setClosed(false);
+    setTries(tries + 1);
+  };
 
   const pick = (slug: string) => {
     setPicked(slug);
@@ -48,8 +57,12 @@ export function Knowledge() {
       <Page>
         <TopBar context="Your knowledge" home />
         <Notice art={<Spot name="empty" className="w-full" />} title={error ? "Your notes did not load" : "Nothing here yet"}>
-          <p className="m-0 text-[17px] text-mute">{error || "Every topic you finish becomes a note here, linked to related ones."}</p>
-          <ButtonLink href="/" kind="primary" after="arrow">Learn something</ButtonLink>
+          <p className="m-0 text-[17px] text-mute">{error?.message ?? "Every topic you finish becomes a note here, linked to related ones."}</p>
+          <div className="flex flex-wrap justify-center gap-2.5">
+            {error && <Button kind="primary" icon="refresh" onClick={retry}>Try again</Button>}
+            <ButtonLink href="/" kind={error ? "secondary" : "primary"} after="arrow">Learn something</ButtonLink>
+          </div>
+          <Trouble problem={closed ? null : error} onRetry={retry} onClose={() => setClosed(true)} />
         </Notice>
       </Page>
     );
@@ -293,7 +306,7 @@ function List({ nodes, picked, onPick }: { nodes: GraphNode[]; picked: string | 
 }
 
 function Stub({ node }: { node: GraphNode }) {
-  const { begin, busy, error } = useReview();
+  const { begin, busy, trouble } = useReview();
   return (
     <div className={`${CARD} flex flex-col gap-3.5 p-[22px]`}>
       <span className="font-mono text-[13px] text-mute">{node.slug}.md</span>
@@ -305,7 +318,7 @@ function Stub({ node }: { node: GraphNode }) {
           {busy ? "Starting…" : "Learn this"}
         </Button>
       </div>
-      {error && <Alert>{error}</Alert>}
+      {trouble}
     </div>
   );
 }
@@ -313,12 +326,14 @@ function Stub({ node }: { node: GraphNode }) {
 function Panel({ node, onPick }: { node: GraphNode; onPick: (slug: string) => void }) {
   const [note, setNote] = useState<Note | null>(null);
   const [failed, setFailed] = useState("");
-  const { begin, busy, error } = useReview();
-  useEffect(() => {
-    getNote(node.slug).then(setNote).catch((problem: Error) => setFailed(problem.message));
-  }, [node.slug]);
+  const load = () => {
+    setFailed("");
+    getNote(node.slug).then(setNote).catch((problem) => setFailed(problemOf(problem).message));
+  };
+  const { begin, busy, trouble } = useReview();
+  useEffect(load, [node.slug]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!note) return <div className={`${CARD} min-h-[320px] p-[22px] text-[15px] text-mute`}>{failed || "Opening the note…"}</div>;
+  if (!note) return <div className={`${CARD} min-h-[320px] p-[22px] text-[15px] text-mute`}>{failed ? <div className="flex flex-col items-start gap-3.5"><Alert>{failed}</Alert><Button size="small" icon="refresh" onClick={load}>Try again</Button></div> : "Opening the note…"}</div>;
 
   const { body, sources } = splitSources(note.markdown);
   const blocks = parseMarkdown(body).filter((b) => b.type !== "h1");
@@ -369,7 +384,7 @@ function Panel({ node, onPick }: { node: GraphNode; onPick: (slug: string) => vo
           <Button size="small" disabled={busy} onClick={() => begin({ note_slug: node.slug, mode: "test" })}>Test me</Button>
           <ButtonLink kind="quiet" size="small" icon="book" href={`/doc/?note=${node.slug}`}>Read</ButtonLink>
         </div>
-        {error && <Alert>{error}</Alert>}
+        {trouble}
       </div>
     </div>
   );

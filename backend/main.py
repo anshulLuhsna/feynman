@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field, model_validator
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env")  # real environment variables win
 
-from backend import cloud, contract, materials, stub_brain  # noqa: E402
+from backend import cloud, contract, failures, materials, stub_brain  # noqa: E402
 from backend.brain import notes  # noqa: E402
 from backend.contract import ErrorInfo, Material, Session, Settings  # noqa: E402
 from backend.cloud import spawn  # noqa: E402
@@ -45,6 +45,18 @@ else:
 grill = script if MOCK else real
 
 app = FastAPI(title="Feynman")
+
+
+@app.middleware("http")  # added before CORS, so that `next dev` can read these answers too
+async def unexpected(request: Request, call_next) -> Response:
+    """Anything nobody caught. The details go to the log, never to the browser."""
+    try:
+        return await call_next(request)
+    except Exception as error:
+        log.exception("%s %s failed", request.method, request.url.path)
+        return refuse(failures.explain(error, "server_error", "Something broke on our side. Try again.", slow=True), 500)
+
+
 # Only for `next dev`. In production the UI and API share one origin.
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"], allow_methods=["*"], allow_headers=["*"])
 
@@ -55,16 +67,30 @@ class ApiError(Exception):
     def __init__(self, status: int, code: str, message: str, retryable: bool = False) -> None:
         self.status, self.info = status, ErrorInfo(code=code, message=message, retryable=retryable)
 
+    @classmethod
+    def of(cls, cause: Exception, status: int, code: str, message: str) -> "ApiError":
+        """For a service that failed. The code says why, if we can tell."""
+        error = cls(status, code, message)
+        error.info = failures.explain(cause, code, message)
+        return error
+
+
+def refuse(info: ErrorInfo, status: int) -> JSONResponse:
+    """The one shape for every error. A known cause brings its own status."""
+    status = failures.BLOCKING.get(info.code, (504 if info.code == "timeout" else status,))[0]
+    headers = {"Retry-After": str(round(info.retry_after))} if info.retry_after else None
+    return JSONResponse({"error": info.model_dump(exclude_none=True)}, status, headers)
+
 
 @app.exception_handler(ApiError)
 async def api_error(_, exc: ApiError) -> JSONResponse:
-    return JSONResponse({"error": exc.info.model_dump()}, exc.status)
+    return refuse(exc.info, exc.status)
 
 
 @app.exception_handler(RequestValidationError)
 async def invalid(_, exc: RequestValidationError) -> JSONResponse:
     info = ErrorInfo(code="invalid_request", message=exc.errors()[0]["msg"])
-    return JSONResponse({"error": info.model_dump()}, 422)
+    return refuse(info, 422)
 
 
 async def find(session_id: str, *stages: str) -> Session:
@@ -130,12 +156,12 @@ async def job(session: Session, name: str, run) -> None:
     try:
         async with asyncio.timeout(TAKEN - 10):
             await run(session)
-    except Exception:
+    except Exception as error:
         log.exception("%s failed in session %s", name, session.id)
         if name == "cards":  # the session works without cards, and without the visual
             session.quiz = []
         elif name != "visual":
-            session.error = ErrorInfo(code="research_failed", message="Research failed. Start again.")
+            session.error = failures.explain(error, "research_failed", "The research stopped halfway. Try again.", slow=True)
     session.jobs = {**session.jobs, name: DONE}
     contract.save(session)
     carry_on(session)
@@ -203,6 +229,18 @@ async def read(session_id: str) -> Session:
     return session
 
 
+@app.post("/api/sessions/{session_id}/retry")
+async def retry(session_id: str) -> Session:
+    """Do the background work that failed once more."""
+    session = await find(session_id)
+    if session.error:
+        session.error = None
+        session.jobs = {name: until for name, until in session.jobs.items() if name not in ("prepare", "doc")}
+        contract.save(session)
+    carry_on(session)
+    return await stored(session)
+
+
 @app.post("/api/sessions/{session_id}/hide")
 async def hide(session_id: str) -> Session:
     session = await find(session_id, "brief")
@@ -261,6 +299,8 @@ async def add_file(file: UploadFile) -> Material:
     try:
         return await materials.read_file(file.filename or "file", data)
     except materials.Unreadable as error:
+        if failures.blocks(error):
+            raise ApiError.of(error, 422, "unreadable", str(error)) from None
         raise ApiError(422, "unreadable", str(error)) from None
 
 
@@ -298,7 +338,7 @@ async def speech(body: Speech) -> Response:
                 _spoken[key] = await narrate(body.text, body.voice)
             except Exception as error:
                 log.warning("narration failed: %s", type(error).__name__)
-                raise ApiError(502, "voice_failed", "The voice did not answer. Try again.", retryable=True) from None
+                raise ApiError.of(error, 502, "voice_failed", "The voice did not answer. Try again.") from None
         while len(_spoken) > 64:
             _spoken.popitem(last=False)
     _spoken.move_to_end(key)
@@ -376,7 +416,7 @@ async def dictate(ws: WebSocket) -> None:
     """Turn speech into text before there is a session. Audio in, transcript messages out, then it closes."""
     await ws.accept()
     if not MOCK and not os.getenv("SARVAM_API_KEY"):
-        await ws.send_json({"type": "error", "message": "Voice is not set up. Add SARVAM_API_KEY."})
+        await ws.send_json({"type": "error", "code": "not_configured", "message": "Voice is not set up. Add SARVAM_API_KEY."})
         await ws.close(4001)
         return
     audio: asyncio.Queue[bytes] = asyncio.Queue(maxsize=100)
@@ -408,9 +448,10 @@ async def dictate(ws: WebSocket) -> None:
                         break
         except (WebSocketDisconnect, RuntimeError):
             return
-        except Exception:
+        except Exception as error:
             log.exception("dictation failed")
-            await ws.send_json({"type": "error", "message": "The voice connection failed. Try again, or type it."})
+            info = failures.explain(error, "voice_failed", "The voice connection failed. Try again, or type it.")
+            await ws.send_json({"type": "error", **info.model_dump(exclude_none=True)})
         await ws.close(1000)
 
     tasks = [asyncio.create_task(read()), asyncio.create_task(write())]
@@ -455,6 +496,11 @@ async def voice(ws: WebSocket, session_id: str) -> None:
         if _voices.get(session_id) is ws:
             del _voices[session_id]
         await contract.sync(session_id)
+
+
+@app.api_route("/api/{path:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"], include_in_schema=False)
+async def no_such_path(path: str) -> None:
+    raise ApiError(404, "not_found", "There is nothing at this address.")
 
 
 if UI.is_dir():

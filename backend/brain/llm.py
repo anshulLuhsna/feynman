@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx
 
+from backend import failures
+
 log = logging.getLogger(__name__)
 
 SARVAM_CHAT_URL = "https://api.sarvam.ai/v1/chat/completions"
@@ -110,13 +112,19 @@ async def complete_json(
     name: str,
     schema: dict[str, Any],
 ) -> dict[str, Any] | None:
-    """Return parsed JSON, or None if every configured provider fails."""
+    """Return parsed JSON, or None if every configured provider fails.
+
+    Being out of credits, over the limit or without a working key is raised instead: the caller's
+    fallback would hide it, and the rest of the session would fail anyway.
+    """
     errors: list[str] = []
+    blocked: Exception | None = None
     if os.getenv("SARVAM_API_KEY", "").strip():
         try:
             return await _sarvam(messages, name, schema)
         except Exception as exc:
             errors.append(f"sarvam: {exc}")
+            blocked = exc if failures.blocks(exc) else None
             log.warning("Sarvam brain call failed: %s", exc)
     if os.getenv("GROQ_API_KEY", "").strip():
         try:
@@ -126,4 +134,6 @@ async def complete_json(
             log.warning("Groq brain call failed: %s", exc)
     if errors:
         log.warning("Brain LLM unavailable (%s)", "; ".join(errors))
+    if blocked:
+        raise blocked
     return None

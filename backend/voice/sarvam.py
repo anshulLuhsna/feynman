@@ -17,6 +17,7 @@ import httpx
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, WebSocketException
 
+from backend.failures import ServiceError
 from backend.voice.turns import PAUSE, Heard
 
 log = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ DONE_TIMEOUT = 3  # seconds to wait for the final transcript after "I'm done"
 NO_SPEECH_TIMEOUT = 120  # give up on a silent learner, so an abandoned tab stops costing credits
 
 
-class SpeechError(Exception):
+class SpeechError(ServiceError):
     pass
 
 
@@ -102,7 +103,8 @@ class SarvamSpeech:
                         started = True
                         yield base64.b64decode(data["audio"])
                     elif message["type"] == "error":
-                        raise SpeechError(f"voice error {data.get('code')}: {data.get('message')}")
+                        raise SpeechError(f"voice error {data.get('code')}: {data.get('message')}",
+                                          code=data.get("message"), status=data.get("code"))
                     elif data.get("event_type") == "final":
                         if not started:
                             raise SpeechError("the voice sent no audio")
@@ -191,7 +193,8 @@ class SarvamSpeech:
                     elif kind == "error":
                         log.warning("speech-to-text error %s: %s", event.get("code"), event.get("message"))
                         if event.get("is_fatal"):
-                            raise SpeechError(f"speech-to-text error {event.get('code')}")
+                            raise SpeechError(f"speech-to-text error {event.get('code')}",
+                                              code=event.get("code"), status=event.get("status_code"))
                     elif kind == "session.end":
                         raise SpeechError("speech-to-text ended early")
             finally:

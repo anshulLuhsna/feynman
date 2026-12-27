@@ -1,6 +1,6 @@
 // Voice WebSocket messages. Must match docs/CONTRACT.md section 4.
 
-import type { AvatarState, Gap, Graded, Line, Progress, Question, Result, Stage, StartingPoint } from "../contract";
+import type { AvatarState, Gap, Graded, Line, Problem, Progress, Question, Result, Stage, StartingPoint } from "../contract";
 
 export type StartPhase = "pretest" | "recall" | "repair";
 export type SpeechKind = "question" | "probe" | "skeptical" | "praise" | "close" | "go_on";
@@ -22,7 +22,7 @@ export type ServerEvent =
   | { type: "gap"; gap: Gap }
   | { type: "stage"; stage: Stage }
   | { type: "result"; result: Result }
-  | { type: "error"; code: string; message: string; retryable: boolean }
+  | ({ type: "error" } & Problem)
   | {
       type: "metrics"; turn: number; quiet_ms: number; stt_ms: number; llm_first_token_ms: number;
       tts_first_audio_ms: number; total_ms: number;

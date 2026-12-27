@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Icon, Logo, WAVE, type IconName } from "./Icon";
 import { ThemeToggle } from "./ThemeToggle";
+import { Connection } from "./Trouble";
 
 export { Icon, Logo } from "./Icon";
 export type { IconName } from "./Icon";
@@ -137,28 +138,31 @@ export function Page({ children, fixed }: { children: ReactNode; fixed?: boolean
   );
 }
 
-export function TopBar({ context, home }: { context?: string; home?: boolean }) {
+export function TopBar({ context, home, lost }: { context?: string; home?: boolean; lost?: boolean }) {
   return (
-    <header className="flex flex-none flex-wrap items-center justify-between gap-4 border-b border-bg bg-bg px-8 py-3 max-sm:px-4">
-      <div className="flex min-w-0 flex-wrap items-center gap-4 max-sm:gap-x-4 max-sm:gap-y-0">
-        <Link href="/" className="flex h-11 items-center gap-2.5 text-ink no-underline hover:text-ink">
-          <Logo />
-          <span className="font-display text-[24px] font-semibold tracking-[-0.01em]">Feynman</span>
-        </Link>
-        {home && (
-          <Link href="/" className="inline-flex h-11 items-center gap-2 rounded-full border border-line bg-card px-4 text-[15px] font-semibold text-ink no-underline transition-colors hover:border-edge hover:text-ink">
-            <Icon name="home" size={18} />
-            Home
+    <>
+      <header className="flex flex-none flex-wrap items-center justify-between gap-4 border-b border-bg bg-bg px-8 py-3 max-sm:px-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-4 max-sm:gap-x-4 max-sm:gap-y-0">
+          <Link href="/" className="flex h-11 items-center gap-2.5 text-ink no-underline hover:text-ink">
+            <Logo />
+            <span className="font-display text-[24px] font-semibold tracking-[-0.01em]">Feynman</span>
           </Link>
-        )}
-        {context && <span className="min-w-0 text-[15px] font-medium text-mute">{context}</span>}
-      </div>
-      <div className="flex items-center gap-2">
-        <IconLink icon="graph" label="Knowledge" href="/knowledge/" />
-        <ThemeToggle />
-        <IconLink icon="sliders" label="Settings" href="/settings/" />
-      </div>
-    </header>
+          {home && (
+            <Link href="/" className="inline-flex h-11 items-center gap-2 rounded-full border border-line bg-card px-4 text-[15px] font-semibold text-ink no-underline transition-colors hover:border-edge hover:text-ink">
+              <Icon name="home" size={18} />
+              Home
+            </Link>
+          )}
+          {context && <span className="min-w-0 text-[15px] font-medium text-mute">{context}</span>}
+        </div>
+        <div className="flex items-center gap-2">
+          <IconLink icon="graph" label="Knowledge" href="/knowledge/" />
+          <ThemeToggle />
+          <IconLink icon="sliders" label="Settings" href="/settings/" />
+        </div>
+      </header>
+      <Connection lost={lost} />
+    </>
   );
 }
 

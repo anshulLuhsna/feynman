@@ -50,7 +50,7 @@ async def ask_json(model: str, system: str, user: str, schema: dict[str, Any],
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "response_format": {"type": "json_schema", "json_schema": {"name": "reply", "strict": True, "schema": schema}},
     }
-    problem, kind = "", LLMError
+    problem, kind, cause = "", LLMError, None
     for attempt in range(ATTEMPTS):
         try:
             body["temperature"] = 0.3 * attempt  # repeatable at first, varied after a bad reply
@@ -61,12 +61,12 @@ async def ask_json(model: str, system: str, user: str, schema: dict[str, Any],
             data = json.loads(text[text.find("{"):text.rfind("}") + 1])
             return check(data, attempt == ATTEMPTS - 1)
         except httpx.HTTPStatusError as error:
-            problem, kind = f"HTTP {error.response.status_code}", LLMError
+            problem, kind, cause = f"HTTP {error.response.status_code}", LLMError, error
             if error.response.status_code in (400, 401, 402, 403):
                 break  # trying again will not help
             await asyncio.sleep(0.5 * (attempt + 1))
         except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError) as error:
-            problem = f"{type(error).__name__}: {str(error)[:120]}"
+            problem, cause = f"{type(error).__name__}: {str(error)[:120]}", error
             kind = LLMError if isinstance(error, httpx.HTTPError) else Unusable
         log.warning("%s reply %d was unusable: %s", model, attempt + 1, problem)
-    raise kind(f"{model} failed: {problem}")
+    raise kind(f"{model} failed: {problem}") from cause  # failures.py reads the cause

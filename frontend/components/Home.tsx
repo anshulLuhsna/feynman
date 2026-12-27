@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
 import { Alert, Icon, IconLink, Logo, Page, ThemeToggle, type IconName } from "@/components/ui";
+import { Choice, Connection, Dialog, SlowToast, Toast, ToastSpot, Trouble, useSlow } from "@/components/ui/Trouble";
 import { Doodles } from "@/components/ui/Doodles";
 import { addFile, addLink, createSession } from "@/lib/api";
 import type { Material } from "@/lib/contract";
+import { fileSize, kindOf, problemOf, type Problem } from "@/lib/problem";
 import { forSession, loadSettings } from "@/lib/settings";
 import { splitTopic } from "@/lib/text";
 import { Dictation } from "@/lib/voice/dictation";
@@ -15,8 +17,11 @@ const TOPICS = ["Photosynthesis", "Supply and demand", "What makes a chord sound
 const ACCEPT = ".pdf,.md,.markdown,.txt,.csv,.docx,.pptx,.png,.jpg,.jpeg,.webp";
 const SHOWN = 3; // chips before "+N more files"
 const MAX_FILES = 20;
+const MAX_SIZE = 15 * 1024 * 1024;
 
 type Item = { key: number; name: string; material?: Material };
+/** A file or a link that could not be added. `detail` says why. */
+type Failed = { name: string; detail: string; tooBig?: boolean; url?: string };
 
 const isLink = (text: string) => /^(https?:\/\/|www\.)\S+$/i.test(text.trim());
 
@@ -33,6 +38,9 @@ export function Home() {
   const [items, setItems] = useState<Item[]>([]);
   const [all, setAll] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
+  const [badFiles, setBadFiles] = useState<Failed[]>([]);
+  const [badLinks, setBadLinks] = useState<Failed[]>([]);
+  const [trouble, setTrouble] = useState<{ problem: Problem; retry: () => void } | null>(null);
   const [listening, setListening] = useState(false);
   const [starting, setStarting] = useState(false);
   const [dropping, setDropping] = useState(false);
@@ -49,14 +57,18 @@ export function Home() {
 
   // ---------- context ----------
 
-  const add = useCallback((name: string, load: () => Promise<Material>) => {
+  const add = useCallback((name: string, load: () => Promise<Material>, onFail: (problem: Problem) => void) => {
     const key = nextKey.current++;
     setItems((old) => [...old, { key, name }]);
     load()
       .then((material) => setItems((old) => old.map((item) => (item.key === key ? { ...item, name: material.name, material } : item))))
-      .catch((error: Error) => {
+      .catch((error) => {
         setItems((old) => old.filter((item) => item.key !== key));
-        problem(error.message);
+        const found = problemOf(error);
+        const kind = kindOf(found);
+        if (kind === "plain") onFail(found);
+        else if (kind === "offline") problem(found.message);
+        else setTrouble({ problem: found, retry: () => add(name, load, onFail) });
       });
   }, []);
 
@@ -65,14 +77,21 @@ export function Home() {
     const list = [...files];
     if (list.length > room) problem(`You can add up to ${MAX_FILES} files and links.`);
     list.slice(0, Math.max(0, room)).forEach((file) => {
-      if (file.size > 15 * 1024 * 1024) problem(`${file.name} is over 15 MB. Add a smaller file.`);
-      else add(file.name, () => addFile(file));
+      const fail = (detail: string, tooBig = false) => setBadFiles((old) => [...old, { name: file.name, detail, tooBig }]);
+      if (file.size > MAX_SIZE) fail(`${fileSize(file.size)} · the limit is 15 MB`, true);
+      else {
+        add(file.name, () => addFile(file), (why) => {
+          if (why.code === "too_big") fail(`${fileSize(file.size)} · the limit is 4 MB`, true);
+          else fail(why.message);
+        });
+      }
     });
   }, [add, items.length]);
 
   const addUrl = useCallback((url: string) => {
     if (items.length >= MAX_FILES) return problem(`You can add up to ${MAX_FILES} files and links.`);
-    add(url.trim().replace(/^https?:\/\/(www\.)?/, ""), () => addLink(url));
+    const name = url.trim().replace(/^https?:\/\/(www\.)?/, "");
+    add(name, () => addLink(url), (why) => setBadLinks((old) => [...old, { name, detail: why.message, url }]));
   }, [add, items.length]);
 
   const onDrop = (event: DragEvent) => {
@@ -104,7 +123,9 @@ export function Home() {
       onEnd: (error) => {
         dictation.current = null;
         setListening(false);
-        if (error) problem(error);
+        if (!error) return;
+        if (["plain", "offline", "voice"].includes(kindOf(error))) problem(error.message);
+        else setTrouble({ problem: error, retry: () => void talk() });
       },
     });
     dictation.current = mine;
@@ -154,6 +175,7 @@ export function Home() {
     if (!name || reading || starting) return;
     dictation.current?.cancel();
     setStarting(true);
+    setProblems([]);
     try {
       const session = await createSession({
         topic: name, goal, material_ids: ready.map((m) => m.id), settings: forSession(loadSettings()),
@@ -161,9 +183,13 @@ export function Home() {
       router.push(`/session/?id=${session.id}`);
     } catch (error) {
       setStarting(false);
-      problem((error as Error).message);
+      const found = problemOf(error);
+      if (["plain", "offline"].includes(kindOf(found))) problem(found.message);
+      else setTrouble({ problem: found, retry: () => void start() });
     }
   };
+
+  const [slow, hideSlow] = useSlow(starting);
 
   const attach = (
     <Attach open={menu} setOpen={setMenu} onFiles={() => picker.current?.click()} onLink={addUrl} />
@@ -195,6 +221,7 @@ export function Home() {
             <IconLink icon="sliders" label="Settings" href="/settings/" />
           </nav>
         </header>
+        <Connection />
 
         <main className="relative flex flex-1 items-center justify-center overflow-hidden px-6 pb-24 pt-10">
           <Doodles />
@@ -357,8 +384,94 @@ export function Home() {
             event.target.value = "";
           }}
         />
+        {badFiles.length > 0 && (
+          <BadFiles
+            files={badFiles}
+            onClose={() => setBadFiles([])}
+            onChoose={() => {
+              setBadFiles([]);
+              picker.current?.click();
+            }}
+          />
+        )}
+        {trouble && (
+          <Trouble
+            problem={trouble.problem}
+            saved="What you typed and added is still here, so you can try that again."
+            onRetry={() => {
+              setTrouble(null);
+              trouble.retry();
+            }}
+            onClose={() => setTrouble(null)}
+          />
+        )}
+        <ToastSpot>
+          {slow && <SlowToast onClose={hideSlow}>Your session is taking longer than usual to start. It opens as soon as it is ready.</SlowToast>}
+          {badLinks.length > 0 && (
+            <BadLinks
+              links={badLinks}
+              others={items.length}
+              onClose={() => setBadLinks([])}
+              onRetry={() => {
+                setBadLinks([]);
+                badLinks.forEach((link) => addUrl(link.url!));
+              }}
+            />
+          )}
+        </ToastSpot>
       </div>
     </Page>
+  );
+}
+
+function BadFiles({ files, onClose, onChoose }: { files: Failed[]; onClose: () => void; onChoose: () => void }) {
+  const one = files.length === 1;
+  return (
+    <Dialog
+      tone="red" icon="badFile" onClose={onClose}
+      title={one ? "That file didn’t make it" : `${files.length} files didn’t make it`}
+      text={files.every((f) => f.tooBig)
+        ? `${one ? "It’s" : "They’re"} bigger than Feynman can read in one go. Try a shorter version, or export the slides as a PDF.`
+        : `Feynman can’t read ${one ? "it as it is. Try another copy, or export it" : "them as they are. Try other copies, or export them"} as a PDF.`}
+      actions={<>
+        <Choice big onClick={onClose}>{one ? "Skip it" : "Skip them"}</Choice>
+        <Choice big autoFocus look="primary" onClick={onChoose}>Choose another file</Choice>
+      </>}
+    >
+      <div className="flex max-h-[240px] flex-col gap-2 overflow-y-auto">
+        {files.map((file, i) => (
+          <div key={i} className="flex items-center gap-3 rounded-xl border border-red bg-red-tint px-3.5 py-3 text-red-text">
+            <Icon name="badFile" size={20} />
+            <div className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[15px] font-semibold text-ink">{file.name}</span>
+              <span className="text-[13px] [overflow-wrap:anywhere]">{file.detail}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+function BadLinks({ links, others, onClose, onRetry }: { links: Failed[]; others: number; onClose: () => void; onRetry: () => void }) {
+  const [all, setAll] = useState(false);
+  const total = links.length + others;
+  return (
+    <Toast
+      tone="info" icon="link" onClose={onClose}
+      title={total === 1 ? "Couldn’t open that link" : `Couldn’t open ${links.length} of ${total} sources`}
+      actions={<>
+        <Choice onClick={() => setAll(!all)}>{all ? "Hide" : "See which"}</Choice>
+        <Choice look="quiet" icon="refresh" onClick={onRetry}>Retry {links.length === 1 ? "it" : "those"}</Choice>
+      </>}
+    >
+      {others ? `The study doc will use the other${others > 1 ? ` ${others}` : ""}.` : "You can go on without it, or save the page as a PDF and add that."}
+      {all && (
+        <ul className="m-0 mt-2 flex max-h-[180px] list-none flex-col gap-1.5 overflow-y-auto p-0">
+          {links.map((link, i) => <li key={i}><strong>{link.name}</strong><br />{link.detail}</li>)}
+        </ul>
+      )}
+    </Toast>
   );
 }
 

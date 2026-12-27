@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui";
 import type { VoiceSession } from "./useVoiceSession";
 
@@ -8,14 +8,15 @@ const BARS = [28, 20, 25, 24, 21, 27, 17, 29, 12, 29, 13, 29, 18, 27, 22, 24, 26
 const pill = "inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-card px-5 text-[16px] max-sm:px-3.5 max-sm:text-[15px] font-semibold leading-none";
 
 /** The bar at the bottom of every session screen: type, talk or end. */
-export function Dock({ voice, topic, since, onEnd, sticky }: {
+export function Dock({ voice, topic, since, onEnd, sticky, above }: {
   voice: VoiceSession;
   topic: string;
   since: number;
   onEnd: () => void;
   sticky?: boolean;
+  above?: ReactNode; // toasts
 }) {
-  const { status, speaking, listening, micOn, blocked, typing, level, state } = voice;
+  const { status, speaking, listening, canType, micOn, blocked, typing, level, state } = voice;
   const [minutes, setMinutes] = useState(1);
   const [text, setText] = useState("");
   useEffect(() => {
@@ -31,18 +32,19 @@ export function Dock({ voice, topic, since, onEnd, sticky }: {
   const hint = blocked && !micOn ? blocked
     : off ? "Tap the mic to start"
       : status !== "open" ? (status === "reconnecting" ? "Reconnecting…" : "Connecting…")
-        : !talks ? "" : speaking ? "Tap the mic to interrupt"
+        : !talks ? "" : state.voiceDown && canType && !listening ? "Tap the mic to try the voice again" : speaking ? "Tap the mic to interrupt"
           : active ? "Listening… pause to finish"
             : listening ? (typing ? "" : "Tap the mic to talk") : "Thinking…";
 
   const send = () => {
-    if (!text.trim()) return;
+    if (!text.trim() || !canType) return; // otherwise the words would be lost
     voice.answer({ text: text.trim() });
     setText("");
   };
 
   return (
-    <div className={`flex-none border-t border-line bg-card px-8 py-4 max-sm:px-4 max-sm:py-3 ${sticky ? "sticky bottom-0 z-10" : ""}`}>
+    <div className={`flex-none border-t border-line bg-card px-8 py-4 max-sm:px-4 max-sm:py-3 ${sticky ? "sticky bottom-0 z-10" : "relative z-10"}`}>
+      {above && <div className="pointer-events-none absolute inset-x-0 bottom-full flex flex-col items-center gap-3 px-6 pb-4 max-sm:px-4">{above}</div>}
       <div className="mx-auto flex max-w-[1120px] flex-col gap-3">
         {typing && talks && (
           <form
@@ -68,7 +70,7 @@ export function Dock({ voice, topic, since, onEnd, sticky }: {
               }}
               className="min-w-0 flex-1 resize-none rounded-xl border border-edge bg-sand px-4 py-3 text-[16px] leading-[1.5] text-ink"
             />
-            <button type="submit" disabled={!text.trim() || !listening} className="h-12 rounded-full border border-blue bg-blue px-6 text-[16px] font-semibold text-white hover:bg-blue-hover disabled:opacity-60">
+            <button type="submit" disabled={!text.trim() || !canType} className="h-12 rounded-full border border-blue bg-blue px-6 text-[16px] font-semibold text-white hover:bg-blue-hover disabled:opacity-60">
               Send
             </button>
           </form>

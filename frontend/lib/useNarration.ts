@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getSpeech } from "./api";
 import type { Voice } from "./contract";
+import { problemOf, type Problem } from "./problem";
 
 const WORDS_PER_SECOND = 2.6; // only until the real length is known
 const guess = (text: string) => Math.max(1, text.split(/\s+/).length / WORDS_PER_SECOND);
@@ -20,7 +21,7 @@ export function useNarration(passages: string[], voice: Voice, onDone?: () => vo
   const [playing, setPlaying] = useState(false);
   const [started, setStarted] = useState(false);
   const [rate, setRate] = useState(1);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Problem | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
   const clips = useRef(new Map<number, Promise<string>>());
   const run = useRef(0); // a newer play() or stop() makes older ones give up
@@ -49,7 +50,7 @@ export function useNarration(passages: string[], voice: Voice, onDone?: () => vo
     player.pause();
     setPlaying(true);
     setStarted(true);
-    setError("");
+    setError(null);
     try {
       for (let i = from; i < list.length; i++) {
         setIndex(i);
@@ -76,7 +77,8 @@ export function useNarration(passages: string[], voice: Voice, onDone?: () => vo
     } catch (problem) {
       if (mine !== run.current) return;
       setPlaying(false);
-      setError(problem instanceof Error && problem.name !== "NotAllowedError" ? problem.message : "Press play to hear it.");
+      const refused = (problem as Error).name === "NotAllowedError"; // the browser wants a click first
+      setError(refused ? { code: "client", message: "Press play to hear it.", retryable: false } : problemOf(problem));
     }
   }, [clip, list]);
 
@@ -99,7 +101,7 @@ export function useNarration(passages: string[], voice: Voice, onDone?: () => vo
   const time = Math.min(total, (starts[index] ?? 0) + at);
 
   return {
-    index, playing, started, rate, error, time, total, starts, play, stop: halt,
+    index, playing, started, rate, error, forget: () => setError(null), time, total, starts, play, stop: halt,
     toggle: () => {
       if (playing) halt();
       else if (time >= total - 0.3) void play(0);
