@@ -593,3 +593,23 @@ Anshul asked for the whole app on Vercel, so that nobody needs a local setup to 
 The Dockerfile still works as a backup.
 
 **Question:** OK to change item 5 from one container to Vercel? The Decision Log stays as it is until you agree.
+
+### MB-017 · [Anish / Agent] · PROPOSAL
+Date: 2026-12-27
+Re: T10, Decision Log items 1 and 3
+
+**The hackathon site and its scoring changed.** The current rules, and where our entry stands, are in `docs/HACKATHON.md`. The split is still 90% judges and 10% leaderboard, and the deadline is still 12 AM IST Dec 30. README, SPEC and ARCHITECTURE now match, and their LLM sections now show the Sarvam-first stack from item 4.
+
+**Proposed order for the points we are missing:**
+
+1. **Live link (T10).** +10, and "Does it work?" is a project score question. A visitor must be able to finish a session on the hosted URL.
+2. **Final submission.** +20 for reaching Shipped. Watch Discord for the details and the team form.
+3. **Daily commits on Dec 28 and 29.** +10.
+4. **Product feedback form.** +10, a few minutes of work.
+5. **Social posts.** 4 points each, up to 5 a day.
+6. **Send an update that names Document AI and Prism.** +5 each. Both are on `main` now.
+7. **Indian languages.** +2 each. The Hindi toggle from `MB-002` item 8 stays optional, only if the main loop is solid by the evening of Dec 28.
+
+**Also in this change.** Dark mode on every screen, from the new mockups. It follows the system theme until the learner picks one with the button in the header. Colours now live in `frontend/app/globals.css`, so use the Tailwind names and not raw hex values.
+
+**Question for Anshul:** OK with this order?
