@@ -6,6 +6,8 @@ import { GraphView } from "@/components/GraphView";
 import { Markdown } from "@/components/Markdown";
 import { createSession, getGraph, getNote } from "@/lib/api";
 import type { GraphPayload, Note } from "@/lib/contract";
+import { isVercelApp } from "@/lib/mode";
+import { downloadNote, type StoredNote } from "@/lib/vaultStore";
 
 export function VaultApp() {
   const [graph, setGraph] = useState<GraphPayload | null>(null);
@@ -55,9 +57,16 @@ export function VaultApp() {
           <div className="mt-7">
             <Markdown text={note.markdown} onWikiLink={(slug) => void open(slug)} />
           </div>
-          <button onClick={() => void reinterview(note.slug)} className="btn-primary mt-7">
-            Re-interview
-          </button>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <button onClick={() => void reinterview(note.slug)} className="btn-primary">
+              Re-interview
+            </button>
+            {isVercelApp() && (
+              <button onClick={() => downloadNote(note as StoredNote)} className="btn-ghost">
+                Download note
+              </button>
+            )}
+          </div>
         </section>
       )}
     </main>
