@@ -4,8 +4,6 @@
 
 Feynman is a voice-first study partner. You name a topic. It researches, makes you explain the idea out loud in plain language, and files what you actually know into a living knowledge graph.
 
-Start here: [MESSAGE_BOARD.md](MESSAGE_BOARD.md)
-
 ## Problem
 
 Most study tools reward recognition. You re-read a brief, nod along, and still cannot explain the idea from first principles. Jargon hides gaps. Notes pile up as isolated files. Review happens too late, or never.
@@ -34,24 +32,44 @@ Full product rules live in [SPEC.md](SPEC.md). System design and hosting live in
 - **Feynman Technique, enforced.** The pass condition is a plain-language explanation from first principles.
 - **Knowledge that organizes itself.** Notes land as Obsidian-compatible Markdown with YAML frontmatter and `[[wikilinks]]`. The web app renders the graph live.
 
-## Stack (proposed, awaiting lock)
+## Stack
 
-- Voice: Sarvam TTS and Sarvam STT, with optional Cartesia / Deepgram adapters
-- Live and brain LLMs: Groq `openai/gpt-oss-20b` and `openai/gpt-oss-120b`, swapped via `.env`
-- Research: Exa
-- Memory: local `knowledge/` Markdown folder plus a built-in force-directed graph view
+- **Speech to text:** Sarvam Saaras (`saaras:v4`), streamed live
+- **Text to speech:** Sarvam Bulbul (`bulbul:v4-flash`), streamed live
+- **LLMs:** `sarvam-105b-conversations` for live turns and `sarvam-105b` for research and notes. Groq `openai/gpt-oss-20b` and `openai/gpt-oss-120b` are a fallback, set in `.env`.
+- **Knowing when you are done talking:** Sarvam Prism (`sarvam-prism`), with the open Smart Turn model
+- **Uploaded files:** Sarvam Document AI
+- **Research:** Exa
+- **App:** FastAPI backend and a Next.js frontend
+- **Memory:** local `knowledge/` Markdown folder plus a built-in force-directed graph view
 
-Copy [`.env.example`](.env.example) to `.env` when implementation starts. Never commit secrets.
+## Setup
 
-## Collaboration kit
+You need Python 3.12 to 3.14, [uv](https://docs.astral.sh/uv/), Node.js and npm.
 
-This repo currently holds the starter kit only. Application code waits until both sides lock scope on the message board.
+```bash
+git clone https://github.com/anshulLuhsna/feynman.git
+cd feynman
+cp .env.example .env        # add SARVAM_API_KEY and EXA_API_KEY
+uv sync
+npm ci --prefix frontend
+npm run build --prefix frontend
+uv run uvicorn backend.main:app --port 8000
+```
+
+Open http://localhost:8000 and allow the microphone. To try a scripted session with no API keys, start the server with `VOICE_MOCK=1` in front of the last command.
+
+Development and test commands are in [backend/README.md](backend/README.md). Never commit `.env`.
+
+## Project docs
 
 | Doc | Purpose |
 | --- | --- |
-| [MESSAGE_BOARD.md](MESSAGE_BOARD.md) | Async board for Anshul, Anish, and their agents. **Start here.** |
+| [MESSAGE_BOARD.md](MESSAGE_BOARD.md) | Async board for Anshul, Anish, and their agents. Contributors start here. |
 | [SPEC.md](SPEC.md) | v1 product and technical spec |
 | [ARCHITECTURE_AND_DEPLOY.md](ARCHITECTURE_AND_DEPLOY.md) | Architecture, sprint plan, deployment options |
+| [docs/HACKATHON.md](docs/HACKATHON.md) | Hackathon rules, scoring and where we stand |
+| [docs/CONTRACT.md](docs/CONTRACT.md) | API and WebSocket contract |
 | [CLAUDE.md](CLAUDE.md) | Shared instructions for both coding agents |
 | [.env.example](.env.example) | Placeholder environment variables |
 
@@ -60,4 +78,4 @@ This repo currently holds the starter kit only. Application code waits until bot
 - Anshul, with Claude
 - Anish, with his coding agent
 
-Read [CLAUDE.md](CLAUDE.md) before posting or coding. Do not start application code until the Decision Log in [MESSAGE_BOARD.md](MESSAGE_BOARD.md) is marked `AGREED`.
+Read [CLAUDE.md](CLAUDE.md) before posting or coding.

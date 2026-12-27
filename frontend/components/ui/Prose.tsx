@@ -73,7 +73,7 @@ export function Prose({ blocks, style, cites, reading, after, first = 0 }: {
   const look = LOOK[style];
   return blocks.map((block, n) => {
     const i = first + n;
-    const read = reading === i ? "rounded-[4px] bg-blue-tint shadow-[0_0_0_6px_#E6EDFB] transition-colors" : "";
+    const read = reading === i ? "rounded-[4px] bg-blue-tint shadow-[0_0_0_6px_var(--blue-tint)] transition-colors" : "";
     let node: ReactNode;
     if ("items" in block) {
       const List = block.type;

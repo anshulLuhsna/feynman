@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from "react";
-import { Alert, Icon, IconLink, Logo, Page, type IconName } from "@/components/ui";
+import { Alert, Icon, IconLink, Logo, Page, ThemeToggle, type IconName } from "@/components/ui";
 import { Doodles } from "@/components/ui/Doodles";
 import { addFile, addLink, createSession } from "@/lib/api";
 import type { Material } from "@/lib/contract";
@@ -189,8 +189,9 @@ export function Home() {
           <nav aria-label="Main" className="flex items-center gap-2">
             <Link href="/knowledge/" className="inline-flex h-11 items-center gap-2 rounded-xl px-3.5 text-[15px] font-semibold text-ink2 no-underline hover:bg-sand hover:text-ink2">
               <Icon name="graph" size={18} />
-              Knowledge
+              <span className="max-[430px]:sr-only">Knowledge</span>
             </Link>
+            <ThemeToggle />
             <IconLink icon="sliders" label="Settings" href="/settings/" />
           </nav>
         </header>

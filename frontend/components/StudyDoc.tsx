@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Button, ButtonLink, CARD, Icon, Logo, Notice, Page } from "@/components/ui";
+import { Alert, Badge, Button, ButtonLink, CARD, Icon, Logo, Notice, Page, ThemeToggle } from "@/components/ui";
 import { Spot } from "@/components/ui/Art";
 import { Figure } from "@/components/ui/Picture";
 import { Prose } from "@/components/ui/Prose";
@@ -196,6 +196,7 @@ function Reader({ doc }: { doc: Doc }) {
           ) : (
             <ButtonLink size="small" icon="back" href={`/note/?slug=${doc.note}`}>Back to note</ButtonLink>
           )}
+          <ThemeToggle size="h-10 w-10" />
         </div>
       </header>
       <main className="mx-auto flex w-full max-w-[1180px] flex-1 flex-wrap-reverse items-start justify-center gap-14 px-8 pb-16 pt-10 max-sm:gap-8 max-sm:px-4">

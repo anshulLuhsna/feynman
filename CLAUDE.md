@@ -10,6 +10,7 @@ Canonical docs:
 - [SPEC.md](SPEC.md)
 - [ARCHITECTURE_AND_DEPLOY.md](ARCHITECTURE_AND_DEPLOY.md)
 - [README.md](README.md)
+- [docs/HACKATHON.md](docs/HACKATHON.md): hackathon rules and scoring
 - [.env.example](.env.example)
 
 ## Every session

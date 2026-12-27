@@ -1,9 +1,11 @@
 import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { Icon, Logo, WAVE, type IconName } from "./Icon";
+import { ThemeToggle } from "./ThemeToggle";
 
 export { Icon, Logo } from "./Icon";
 export type { IconName } from "./Icon";
+export { ThemeToggle } from "./ThemeToggle";
 
 export const CARD = "rounded-[20px] border border-line bg-card shadow-soft";
 
@@ -135,7 +137,7 @@ export function Page({ children, fixed }: { children: ReactNode; fixed?: boolean
   );
 }
 
-export function TopBar({ context }: { context?: string }) {
+export function TopBar({ context, home }: { context?: string; home?: boolean }) {
   return (
     <header className="flex flex-none flex-wrap items-center justify-between gap-4 border-b border-bg bg-bg px-8 py-3 max-sm:px-4">
       <div className="flex min-w-0 flex-wrap items-center gap-4 max-sm:gap-x-4 max-sm:gap-y-0">
@@ -143,10 +145,17 @@ export function TopBar({ context }: { context?: string }) {
           <Logo />
           <span className="font-display text-[24px] font-semibold tracking-[-0.01em]">Feynman</span>
         </Link>
+        {home && (
+          <Link href="/" className="inline-flex h-11 items-center gap-2 rounded-full border border-line bg-card px-4 text-[15px] font-semibold text-ink no-underline transition-colors hover:border-edge hover:text-ink">
+            <Icon name="home" size={18} />
+            Home
+          </Link>
+        )}
         {context && <span className="min-w-0 text-[15px] font-medium text-mute">{context}</span>}
       </div>
       <div className="flex items-center gap-2">
         <IconLink icon="graph" label="Knowledge" href="/knowledge/" />
+        <ThemeToggle />
         <IconLink icon="sliders" label="Settings" href="/settings/" />
       </div>
     </header>
@@ -208,17 +217,17 @@ export function Avatar({ mood, size }: { mood: Mood; size: number }) {
       >
         {done ? (
           <svg aria-hidden="true" width={size * 0.46} height={size * 0.46} viewBox="0 0 24 24" fill="none" className="block">
-            <path d="M5 12.5 10 17 19 7" stroke="#0E5A2F" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            <path d="M5 12.5 10 17 19 7" stroke="var(--green)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
         ) : mood === "thinking" ? (
           <svg aria-hidden="true" width={size * 0.5} height={size * 0.5} viewBox="0 0 24 24" className="block">
             {[7, 12, 17].map((x, i) => (
-              <circle key={x} cx={x} cy="12" r="1.6" fill="#1F4FB8" opacity={1 - i * 0.35} style={{ animation: `fy-think 1.2s ease-in-out ${i * 0.2}s infinite` }} />
+              <circle key={x} cx={x} cy="12" r="1.6" fill="var(--blue)" opacity={1 - i * 0.35} style={{ animation: `fy-think 1.2s ease-in-out ${i * 0.2}s infinite` }} />
             ))}
           </svg>
         ) : (
           <svg aria-hidden="true" width={size * 0.55} height={size * 0.55} viewBox="0 0 22 24" fill="none" className="block" opacity={mood === "idle" ? 0.55 : 1}>
-            <path d={mood === "idle" ? REST : WAVE} stroke="#1F4FB8" strokeWidth={line} strokeLinecap="round" />
+            <path d={mood === "idle" ? REST : WAVE} stroke="var(--blue)" strokeWidth={line} strokeLinecap="round" />
           </svg>
         )}
       </div>

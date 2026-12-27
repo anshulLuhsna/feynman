@@ -28,9 +28,9 @@ export function Picture({ visual, scene }: { visual: Visual; scene: number }) {
   return (
     <svg role="img" aria-label={`${visual.labels.join(", then ")}. ${caption}`} viewBox={cycle ? "0 0 372 200" : "14 52 344 104"} width="100%" className="block overflow-visible">
       {cycle ? (
-        <ellipse cx="186" cy="100" rx="106" ry="62" fill="none" stroke="#7A7368" strokeWidth="1.5" strokeDasharray="4 4" />
+        <ellipse cx="186" cy="100" rx="106" ry="62" fill="none" stroke="var(--edge)" strokeWidth="1.5" strokeDasharray="4 4" />
       ) : (
-        <path d="M52 96 H 320" stroke="#7A7368" strokeWidth="1.5" strokeDasharray="4 4" />
+        <path d="M52 96 H 320" stroke="var(--edge)" strokeWidth="1.5" strokeDasharray="4 4" />
       )}
       {spots.map(([x, y], i) => {
         const on = i === lit;
@@ -41,10 +41,10 @@ export function Picture({ visual, scene }: { visual: Visual; scene: number }) {
         const ty = side ? y + 4 - (text.length - 1) * 7 : top ? y - 24 - (text.length - 1) * 14 : y + 36;
         return (
           <g key={i}>
-            <circle cx={x} cy={y} r="18" fill={on ? "#E6EDFB" : "#FFFEFB"} stroke={on ? "#1F4FB8" : "#7A7368"} strokeWidth={on ? 2 : 1.5} className="transition-all duration-500" />
-            <text x={x} y={y + 4.5} textAnchor="middle" fontSize="13" fontWeight="600" fill="#57534C" opacity={on ? 0 : 1}>{i + 1}</text>
+            <circle cx={x} cy={y} r="18" fill={on ? "var(--blue-tint)" : "var(--card)"} stroke={on ? "var(--blue)" : "var(--edge)"} strokeWidth={on ? 2 : 1.5} className="transition-all duration-500" />
+            <text x={x} y={y + 4.5} textAnchor="middle" fontSize="13" fontWeight="600" fill="var(--mute)" opacity={on ? 0 : 1}>{i + 1}</text>
             {text.map((line, n) => (
-              <text key={n} x={tx} y={ty + n * 14} textAnchor={side ? (i === 1 ? "start" : "end") : "middle"} fontSize="12" fontWeight={on ? 600 : 400} fill={on ? "#163C8C" : "#57534C"}>
+              <text key={n} x={tx} y={ty + n * 14} textAnchor={side ? (i === 1 ? "start" : "end") : "middle"} fontSize="12" fontWeight={on ? 600 : 400} fill={on ? "var(--blue-deep)" : "var(--mute)"}>
                 {line}
               </text>
             ))}
@@ -52,8 +52,8 @@ export function Picture({ visual, scene }: { visual: Visual; scene: number }) {
         );
       })}
       <g className="transition-transform duration-700 ease-[cubic-bezier(0.2,0,0,1)]" style={{ transform: `translate(${spots[lit][0]}px, ${spots[lit][1]}px)` }}>
-        <circle r="9" fill="#1F4FB8" />
-        <circle r="9" fill="none" stroke="#FFFEFB" strokeWidth="2" />
+        <circle r="9" fill="var(--blue)" />
+        <circle r="9" fill="none" stroke="var(--card)" strokeWidth="2" />
       </g>
     </svg>
   );

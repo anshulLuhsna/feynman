@@ -69,7 +69,7 @@ FastAPI or Node. Choice is open on the message board.
 
 1. Receive mic audio chunks over WebSocket
 2. Sarvam STT with patient endpointing
-3. Live LLM (`LIVE_LLM`, default Groq `openai/gpt-oss-20b`)
+3. Live LLM (`LIVE_LLM`, default `sarvam-105b-conversations`)
 4. Sarvam TTS
 5. Stream audio and avatar state back to the browser
 
@@ -79,7 +79,7 @@ Optional Cartesia / Deepgram adapters sit behind the same STT / TTS interface. T
 
 1. Pretest generation
 2. Exa search and source pack
-3. Reading brief + hidden rubric (`BRAIN_LLM`, default Groq `openai/gpt-oss-120b`)
+3. Reading brief + hidden rubric (`BRAIN_LLM`, default `sarvam-105b`)
 4. Gap grading after free recall and probes
 5. Markdown writer: YAML frontmatter, `[[wikilinks]]`, cluster assignment
 6. Graph payload for the frontend
@@ -109,7 +109,7 @@ Until Decision Log items are `AGREED`, do not scaffold application code. After l
 
 ## 3. Four-day hackathon sprint (Dec 26-30, 2026)
 
-Official event window on the Sarvam FAQ: 12 AM IST Dec 25 to 12 AM IST Dec 30, 2026. Treat Dec 29 as the last full build day. Dec 30 is submit and demo.
+Official event window on the Sarvam FAQ: 12 AM IST Dec 25 to 12 AM IST Dec 30, 2026. Dec 29 is the last full build day, and everything must be submitted before it ends. Rules and scoring: [docs/HACKATHON.md](docs/HACKATHON.md).
 
 No application code until both sides reply on the message board and mark Decision Log items 1-5 `AGREED`.
 
@@ -152,11 +152,18 @@ Anish: latency, reconnect, fallback if a voice API blips, deploy volume for `kno
 
 Exit: full demo flow on the hosted URL.
 
-### Dec 30: Freeze and submit
+### Dec 29, from 18:00 IST: Freeze and submit
 
-- Code freeze except demo blockers
-- Record or run the live path
-- Submit by 12 AM IST Dec 30 (midnight between Dec 29 and Dec 30)
+- Feature freeze at 18:00 IST. After that, only demo blockers.
+- Record the demo video on the live path
+- Send a last leaderboard update early in the evening. Reviews take about 3 hours and stop from 12 AM to 8 AM IST.
+- Submit before 12 AM IST Dec 30 (midnight between Dec 29 and Dec 30), using the details posted on Discord
+
+### Every day
+
+- Commit to the public repo
+- Send a leaderboard update after each milestone
+- Share progress, up to 5 posts a day
 
 ## 4. Deployment options matrix
 
@@ -206,7 +213,7 @@ Exit: full demo flow on the hosted URL.
 - `navigator.mediaDevices.getUserMedia` works on `https://` and on `http://localhost`. It fails on plain `http://` LAN IPs.
 - Hosted demos need HTTPS on the page that opens the mic.
 - Prefer WSS on the same registrable site when possible, to avoid mixed-content blocks.
-- Live turn budget (proposed): STT endpoint -> first TTS audio in under ~1.5s on the Groq live model. Measure on Dec 27 and post numbers to the board.
+- Live turn budget (proposed): STT endpoint -> first TTS audio in under ~1.5s on the live model. Measure on Dec 27 and post numbers to the board.
 - Patient endpointing: wait through short thinking pauses. Cut only after a clear end of turn. Target silence window is an implementation detail to tune on real speech, then record on the board.
 - Keep the brain pipeline off the live audio path. Research, rubric grading, and note writing can take seconds. The grill must stay snappy.
 - If Sarvam STT or TTS errors, fail the turn visibly and let the learner retry. Keep the judged demo on Sarvam unless the board records a different decision.
@@ -215,14 +222,14 @@ Exit: full demo flow on the hosted URL.
 
 Copy [`.env.example`](.env.example) to `.env`. Required for the proposed stack:
 
-- `GROQ_API_KEY`
 - `LIVE_LLM`
 - `BRAIN_LLM`
 - `EXA_API_KEY`
 - `SARVAM_API_KEY`
 
-Optional adapters:
+Optional fallback and adapters:
 
+- `GROQ_API_KEY`
 - `CARTESIA_API_KEY`
 - `DEEPGRAM_API_KEY`
 

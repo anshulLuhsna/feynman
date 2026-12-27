@@ -9,7 +9,7 @@ export function Seek({ time, total, onSeek, track, marks = [] }: {
   marks?: number[];
 }) {
   return (
-    <div className={`relative h-1 flex-1 rounded-full ${track}`}>
+    <div className={`relative h-1 min-h-1 flex-1 rounded-full ${track}`}>
       <div className="h-full rounded-full bg-blue" style={{ width: `${total ? (time / total) * 100 : 0}%` }} />
       {marks.map((mark) => (
         <span

@@ -102,7 +102,7 @@ function Body({ note }: { note: Note }) {
           ))}
         </div>
         <h1 className={`m-0 text-[56px] leading-[1.08] max-sm:text-[40px] ${reading === -1 ? "text-blue-deep" : ""}`}>{title}</h1>
-        {lead && <p className={`m-0 text-[22px] leading-[1.55] text-ink2 ${reading === 0 ? "rounded-[4px] bg-blue-tint shadow-[0_0_0_6px_#E6EDFB]" : ""}`}>{inline(lead, "note")}</p>}
+        {lead && <p className={`m-0 text-[22px] leading-[1.55] text-ink2 ${reading === 0 ? "rounded-[4px] bg-blue-tint shadow-[0_0_0_6px_var(--blue-tint)]" : ""}`}>{inline(lead, "note")}</p>}
         <Prose
           blocks={quote < 0 ? rest : rest.slice(0, quote)}
           style="note"

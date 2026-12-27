@@ -2,7 +2,7 @@
 
 Status: draft, awaiting Decision Log lock in [MESSAGE_BOARD.md](MESSAGE_BOARD.md).
 
-Hackathon: Sarvam Year-End Hackathon, "Learn a New Skill" track, Dec 25-30, 2026.
+Hackathon: Sarvam Year-End Hackathon, "Learn a New Skill" track, Dec 25-30, 2026. Rules and scoring: [docs/HACKATHON.md](docs/HACKATHON.md).
 
 Related docs: [README.md](README.md) · [MESSAGE_BOARD.md](MESSAGE_BOARD.md) · [ARCHITECTURE_AND_DEPLOY.md](ARCHITECTURE_AND_DEPLOY.md) · [CLAUDE.md](CLAUDE.md)
 
@@ -190,8 +190,8 @@ Otherwise `mastery` is `shaky` or `learning`, and `next_review` stays aggressive
 | Layer | v1 choice |
 | --- | --- |
 | Voice | Sarvam TTS and Sarvam STT as primary. Pluggable Cartesia / Deepgram adapters. |
-| Live LLM | Groq `openai/gpt-oss-20b` via `LIVE_LLM` |
-| Brain LLM | Groq `openai/gpt-oss-120b` via `BRAIN_LLM` |
+| Live LLM | `sarvam-105b-conversations` via `LIVE_LLM`. Groq `openai/gpt-oss-20b` is the fallback. |
+| Brain LLM | `sarvam-105b` via `BRAIN_LLM`. Groq `openai/gpt-oss-120b` is the fallback. |
 | LLM wiring | OpenAI-compatible env vars. One-line `.env` swap to another provider. |
 | Research | Exa |
 | Storage / graph | Local Obsidian-compatible Markdown in `knowledge/` + built-in web force-directed graph |
@@ -202,7 +202,7 @@ Secrets live in `.env`. Template: [`.env.example`](.env.example).
 
 ## 8. Demo flow (MVP)
 
-The Dec 30 demo must show this path without a cut:
+The submitted demo (due 12 AM IST Dec 30, so finished on Dec 29) must show this path without a cut:
 
 1. Paste topic + goal
 2. Live Exa research
@@ -216,7 +216,7 @@ The Dec 30 demo must show this path without a cut:
 
 ## 9. v1 non-goals
 
-Keep scope razor-sharp for Dec 30.
+Keep scope razor-sharp for the 12 AM IST Dec 30 deadline.
 
 - No auth or billing
 - No native mobile app
